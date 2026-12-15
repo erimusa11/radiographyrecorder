@@ -8,10 +8,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Banner, type BannerTone } from '@/components/ui/Banner';
 import { BrandLoader } from '@/components/ui/BrandLoader';
 import { GradientButton } from '@/components/ui/GradientButton';
-import { HudBar } from '@/components/ui/HudBar';
-import { Screen } from '@/components/ui/Screen';
 import { Segmented } from '@/components/ui/Segmented';
-import { TabBar } from '@/components/ui/TabBar';
 import { strings } from '@/constants/strings';
 import { useStock } from '@/context/StockContext';
 import { colors, space } from '@/theme';
@@ -19,18 +16,20 @@ import { stockLevel } from '@/utils/stock';
 
 const { stock: text } = strings;
 
-type Table = 'stock' | 'buy';
+export type StockTable = 'stock' | 'buy';
 
-/** The Stoku tab: two tables, "Stoku" (what is in the store room) and "Lista për t'u blerë" (what has to be bought). */
-export default function StockScreen() {
+/**
+ * One of the two tables of the Stoku tab: "Stoku" (what is in the store room) or "Lista për t'u blerë" (what has to be bought).
+ * They are two pages side by side, so a swipe moves from one to the other (and on to Raporte), and each page has its own header.
+ */
+export function StockPage({ table, active, onTableChange }: { table: StockTable; active: boolean; onTableChange: (table: StockTable) => void }) {
   const { stock, buy, status, loaded, error, load, refresh } = useStock();
-  const [table, setTable] = useState<Table>('stock');
   const [message, setMessage] = useState<{ tone: BannerTone; text: string } | null>(null);
 
-  // The lists are fetched the first time this tab opens.
+  // The lists are fetched the first time this tab is shown.
   useEffect(() => {
-    load();
-  }, [load]);
+    if (active) load();
+  }, [active, load]);
 
   // A "saved" message disappears by itself; a problem stays until the next action.
   useEffect(() => {
@@ -69,8 +68,7 @@ export default function StockScreen() {
   }
 
   return (
-    <Screen bottomInset={false}>
-      <HudBar />
+    <View style={styles.flex}>
       <View style={styles.top}>
         <View style={styles.header}>
           <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
@@ -92,22 +90,19 @@ export default function StockScreen() {
             { key: 'buy', label: text.tabBuy, badge: toBuy },
           ]}
           value={table}
-          onChange={(next) => {
-            setMessage(null);
-            setTable(next);
-          }}
+          onChange={onTableChange}
         />
 
         {message ? <Banner tone={message.tone} message={message.text} /> : null}
       </View>
 
       <View style={styles.body}>{body}</View>
-      <TabBar active="stock" />
-    </Screen>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: { flex: 1 },
   top: { paddingHorizontal: 20, paddingTop: 4, paddingBottom: 14, gap: 14 },
   header: { flexDirection: 'row', alignItems: 'center', gap: space.md },
   headerText: { flex: 1 },

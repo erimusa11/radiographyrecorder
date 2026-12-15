@@ -34,3 +34,43 @@ export function formatWhen(ms: number, now: number = Date.now()): string {
     dayKey(day) === dayKey(today) ? strings.list.today : dayKey(day) === dayKey(yesterday) ? strings.list.yesterday : formatDate(ms);
   return `${label} · ${formatTime(ms)}`;
 }
+
+/** "Jan", "Shk", ... for chart labels. */
+export const SHORT_MONTH_NAMES = ['Jan', 'Shk', 'Mar', 'Pri', 'Maj', 'Qer', 'Kor', 'Gus', 'Sht', 'Tet', 'Nën', 'Dhj'];
+
+const WEEKDAYS = ['e diel', 'e hënë', 'e martë', 'e mërkurë', 'e enjte', 'e premte', 'e shtunë'];
+
+/** "E hënë". */
+export function formatWeekday(ms: number): string {
+  const day = WEEKDAYS[new Date(ms).getDay()];
+  return `${day.charAt(0).toUpperCase()}${day.slice(1)}`;
+}
+
+/** "E hënë, 15 dhjetor 2026". */
+export function formatLongDate(ms: number): string {
+  return `${formatWeekday(ms)}, ${formatDate(ms)}`;
+}
+
+/** "15 dhjetor" (no year). */
+export function formatDayMonth(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS[d.getMonth()]}`;
+}
+
+/** Midnight at the start of the day that `ms` falls in. */
+export function startOfDay(ms: number): number {
+  const d = new Date(ms);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+/** The same time of day, `n` calendar days later (or earlier when negative); correct across clock changes. */
+export function addDays(ms: number, n: number): number {
+  const d = new Date(ms);
+  d.setDate(d.getDate() + n);
+  return d.getTime();
+}
+
+export function daysInMonth(year: number, monthIndex: number): number {
+  return new Date(year, monthIndex + 1, 0).getDate();
+}

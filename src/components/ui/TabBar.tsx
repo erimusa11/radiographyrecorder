@@ -1,6 +1,6 @@
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Animated, type LayoutChangeEvent, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { strings } from '@/constants/strings';
@@ -18,37 +18,45 @@ const TABS: { key: TabKey; label: string; icon: IconName }[] = [
   { key: 'stock', label: strings.tabs.stock, icon: 'package' },
 ];
 
-const ROUTES = { records: '/', reports: '/reports', stock: '/stock' } as const;
+type Props = {
+  active: TabKey;
+  onChange: (key: TabKey) => void;
+  /** Where the swipe is, counted in tabs (0 = first tab). The marker slides along with the finger; without it the marker just sits under the active tab. */
+  progress?: Animated.AnimatedInterpolation<number>;
+};
 
-/**
- * The bar at the bottom of the main pages. "navigate" brings an already-open page back instead of piling up
- * copies, so Android's back button behaves the way people expect.
- */
-export function TabBar({ active }: { active: TabKey }) {
-  const router = useRouter();
+/** The bar at the bottom of the main pages. The page itself slides when a tab is pressed (see Pager). */
+export function TabBar({ active, onChange, progress }: Props) {
   const insets = useSafeAreaInsets();
+  const [width, setWidth] = useState(0);
+  const tabWidth = width / TABS.length;
+  const activeIndex = TABS.findIndex((tab) => tab.key === active);
 
   function open(key: TabKey) {
     if (key === active) return;
     haptic.select();
-    router.navigate(ROUTES[key]);
+    onChange(key);
   }
 
+  const x =
+    progress && tabWidth > 0
+      ? progress.interpolate({ inputRange: TABS.map((_, i) => i), outputRange: TABS.map((_, i) => i * tabWidth), extrapolate: 'clamp' })
+      : activeIndex * tabWidth;
+
   return (
-    <View style={[styles.bar, { paddingBottom: insets.bottom }]} accessibilityRole="tablist">
+    <View
+      style={[styles.bar, { paddingBottom: insets.bottom }]}
+      accessibilityRole="tablist"
+      onLayout={(e: LayoutChangeEvent) => setWidth(e.nativeEvent.layout.width)}>
+      {tabWidth > 0 ? (
+        <Animated.View style={[styles.marker, { width: tabWidth, transform: [{ translateX: x }] }]}>
+          <LinearGradient colors={gradients.brand} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.indicator} />
+        </Animated.View>
+      ) : null}
       {TABS.map((tab) => {
         const selected = tab.key === active;
         return (
-          <Pressable
-            key={tab.key}
-            onPress={() => open(tab.key)}
-            accessibilityRole="tab"
-            accessibilityState={{ selected }}
-            accessibilityLabel={tab.label}
-            style={styles.tab}>
-            {selected ? (
-              <LinearGradient colors={gradients.brand} start={{ x: 0, y: 0.5 }} end={{ x: 1, y: 0.5 }} style={styles.indicator} />
-            ) : null}
+          <Pressable key={tab.key} onPress={() => open(tab.key)} accessibilityRole="tab" accessibilityState={{ selected }} accessibilityLabel={tab.label} style={styles.tab}>
             <Icon name={tab.icon} size={22} color={selected ? colors.aqua : colors.textSubtle} strokeWidth={selected ? 2 : 1.75} />
             <AppText variant="label" color={selected ? colors.aqua : colors.textSubtle}>
               {tab.label}
@@ -68,5 +76,6 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
   },
   tab: { flex: 1, minHeight: 62, alignItems: 'center', justifyContent: 'center', gap: 2 },
-  indicator: { position: 'absolute', top: -1, width: 44, height: 3, borderRadius: 2 },
+  marker: { position: 'absolute', top: -1, left: 0, alignItems: 'center', pointerEvents: 'none' },
+  indicator: { width: 44, height: 3, borderRadius: 2 },
 });

@@ -43,9 +43,8 @@ function RootNavigator() {
     <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.ink }, animation: 'fade' }}>
       {/* The app: only for a signed-in user. Everyone else is sent to the login screen. */}
       <Stack.Protected guard={user !== null} redirectTo="/login">
+        {/* The three main tabs live on this one screen, as pages that slide (see app/index.tsx). */}
         <Stack.Screen name="index" />
-        <Stack.Screen name="reports" />
-        <Stack.Screen name="stock" />
         <Stack.Screen name="record" options={{ animation: 'slide_from_right' }} />
       </Stack.Protected>
       {/* The login screen: only for someone who is signed out. */}

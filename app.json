@@ -52,7 +52,8 @@
         {
           "faceIDPermission": "Lejo $(PRODUCT_NAME) të përdorë Face ID për ta zhbllokuar aplikacionin."
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": true,

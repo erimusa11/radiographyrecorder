@@ -11,14 +11,19 @@ A tool for a radiography clinic's staff. Everything in the app is in Albanian. A
 | Tab | What it is for |
 | --- | --- |
 | **Pacientët** | Every patient record (newest first) with search, and a form to add, change and delete a record. |
-| **Raporte** | Reports: how many patients each referring doctor sent, per month and per year. |
+| **Raporte** | Six reports (doctors, summary, exams and films, patients, the daily register, stock), each one downloadable as a PDF. |
 | **Stoku** | The store room: products with quantities and low-stock warnings, and a list of what has to be bought. |
+
+The tabs are pages side by side: **swipe left or right** to go from Pacientët to Raporte to Stoku, and on to the buy list
+("Lista për t'u blerë", the second table of Stoku). The marker under the tabs follows the finger. On Android the back
+button returns to Pacientët before it leaves the app.
 
 Sign-in is by email and password (Firebase Authentication, staff only: there is no sign-up screen). The
 **Më mbaj mend** ("Remember me") box keeps a person signed in on that device until they press **Dil** (sign out).
 
-**Status:** the login, the design system, the patient records, the reports and the stock tab are done. Nothing has been
-tested on a real phone yet, and the Firestore security rules still have to be published (see "Before real use").
+**Status:** the login, the design system, the patient records, the reports (with PDF) and the stock tab are done. Nothing has
+been tested on a real phone yet (the reports, the PDF and the swiping were checked in a browser only), and the Firestore
+security rules still have to be published (see "Before real use").
 
 ## What a record holds
 
@@ -30,11 +35,25 @@ they were saved with. Required: name and surname (two words), age, exam type, fi
 
 ## Reports
 
-The **Raporte** tab shows, for the chosen month and the whole year of that month, how many patients each referring
-doctor sent, and what they sent as simple "exam + film" lines (for example "Gjoksi · 24 × 30 cm: 4"), plus totals
-by exam type and by film type. Tap "Muaji" or "Viti" to choose which period the lists show; both totals are always
-visible. Different spellings of a doctor ("Dr. Hoxha", "dr hoxha", "Hoxha") count as one, and records with no doctor
-are grouped last. The month arrows go back up to 5 years.
+The **Raporte** tab has six reports; tap one of the tiles at the top to choose it.
+
+| Report | What it shows |
+| --- | --- |
+| **Mjekët** | How many patients each referring doctor sent, and what they sent as "exam + film" lines (for example "Gjoksi · 24 × 30 cm: 4"), plus totals by exam type and by film type. Different spellings of a doctor ("Dr. Hoxha", "dr hoxha", "Hoxha") count as one, and records with no doctor come last. |
+| **Përmbledhje** | Exams, days with exams, average per day and the busiest day; exams per day (or per month for a whole year), per weekday and per hour of the day. |
+| **Ekzaminimet** | The exam types and the films used, each with its share, and every exam + film combination with its count. |
+| **Pacientët** | Different patients, how many came back, average age, age groups, and where they live (the 8 biggest places, the rest together). |
+| **Regjistri** | One day's patients in time order. The arrows change the day and "Sot" jumps back to today. ID card numbers are left out on purpose. |
+| **Stoku** | The products in the store room (out of stock first, then low) and the buy list. |
+
+Mjekët, Përmbledhje, Ekzaminimet and Pacientët work on a month or on the whole year of that month: tap "Muaji" or "Viti"
+to choose; both totals are always visible. The month arrows go back up to 5 years.
+
+**Shkarko PDF** (the button at the bottom) turns the report on the screen into an A4 PDF with the same numbers. On the
+phone it makes the file and opens the share sheet (save to Files or Drive, send by WhatsApp or email...); the square
+printer button next to it opens the print window, which also has "Save as PDF". In a browser there is one button and it
+opens the browser's print window. The PDF is made on the phone; nothing is sent anywhere. The last PDF is kept in the
+app's cache until the next export (it holds patient names, so the older ones are deleted each time).
 
 The patient list shows the newest 500 records, 10 at a time ("Ngarko edhe 10"); search looks through all of them.
 The reports read every record of the year (up to 10,000), so they are not limited by the list.
@@ -75,6 +94,7 @@ only. Real accounts store records in Firestore. Restart `npx expo start` after c
 ```bash
 npm run typecheck     # tsc --noEmit
 npm run lint
+npm test              # the numbers and the PDF page of every report (needs Node 22.18 or newer)
 npx expo-doctor
 ```
 
@@ -88,6 +108,9 @@ npx eas-cli@latest build --platform ios --profile production       # needs an Ap
 `.env` is git-ignored, so EAS does not see it. The six public `EXPO_PUBLIC_FIREBASE_*` values are therefore also
 listed in `eas.json` (`build.base.env`), which both profiles use. If you ever change them in `.env`, change them
 there too. Commit `eas.json` and `google-services.json` before building.
+
+The PDF buttons use three native modules (`expo-print`, `expo-sharing`, `expo-file-system`). An app installed from an
+older build does not have them, so make a **new build** before using the PDF buttons on a phone.
 
 ## Before real use (Firebase console)
 
@@ -177,10 +200,13 @@ logo and should not be edited by hand.
 ## Structure
 
 ```
-src/app/            screens (Expo Router): _layout (fonts, splash, sign-in gate), login, index (records list), record (add/change/delete), reports, stock
-src/utils/          reports.ts (the counting behind the Raporte tab), stock.ts (low-stock rule, sorting), text.ts, dates.ts ...
-src/components/     brand/ (logo hero), ui/ (reusable pieces, incl. ComboField = type-or-choose field), stock/ (the two Stoku tables) and lock/ (the fingerprint / PIN lock screen)
+src/app/            screens (Expo Router): _layout (fonts, splash, sign-in gate), login, index (the three tabs as swipeable pages), record (add/change/delete)
+src/screens/        the pages inside index: RecordsPage (Pacientët), ReportsPage (Raporte), StockPage (Stoku and the buy list)
+src/utils/          reports.ts (the counting behind the Mjekët report), reportDocs.ts (the six reports as plain data), reportHtml.ts (the A4 page behind the PDF), stock.ts (low-stock rule, sorting), text.ts, dates.ts ...
+src/components/     brand/ (logo hero), ui/ (reusable pieces, incl. ComboField = type-or-choose field, Pager = the swipeable pages), reports/ (the pieces of the Raporte tab), stock/ (the two Stoku tables) and lock/ (the fingerprint / PIN lock screen)
 src/context/        AuthContext (Firebase Auth + the development demo account), RecordsContext (records + pick-lists), StockContext (stock + buy list)
-src/lib/            firebase.ts (Auth + Firestore setup), storage.ts (shared read/write helpers), records.ts and stock.ts (reads/writes), demoAccount.ts (development-only demo sign-in, credentials from .env), secureStorage.ts (encrypted saved sign-in), deviceLock.ts (the phone's unlock prompt)
+src/hooks/          useRangeRecords (reads the records of a year or a day for the reports)
+src/lib/            firebase.ts (Auth + Firestore setup), storage.ts (shared read/write helpers), records.ts and stock.ts (reads/writes), reportPdf.ts (makes, shares and prints the PDF; reportPdf.web.ts does it with the browser's print window), demoAccount.ts (development-only demo sign-in, credentials from .env), secureStorage.ts (encrypted saved sign-in), deviceLock.ts (the phone's unlock prompt)
 src/theme/          colors, typography, spacing, motion
+tests/              report-docs.test.mjs (run with npm test)
 ```

@@ -31,8 +31,8 @@ interface RecordsContextValue {
   save: (input: SaveInput) => Promise<PatientRecord>;
   remove: (id: string) => Promise<void>;
   updateOptions: (next: RecordOptions) => Promise<void>;
-  /** Every record of one calendar year (not just the newest ones the list shows), for the reports. */
-  loadYear: (year: number) => Promise<PatientRecord[]>;
+  /** Every record whose exam time lies in [startMs, endMs) (not just the newest ones the list shows), for the reports. */
+  loadRange: (startMs: number, endMs: number) => Promise<PatientRecord[]>;
 }
 
 const RecordsContext = createContext<RecordsContextValue | null>(null);
@@ -155,17 +155,17 @@ export function RecordsProvider({ children }: { children: ReactNode }) {
     [user],
   );
 
-  const loadYear = useCallback(
-    async (year: number) => {
+  const loadRange = useCallback(
+    async (startMs: number, endMs: number) => {
       if (!user) throw new Error('signed-out');
-      return store.listRecordsBetween(user, new Date(year, 0, 1).getTime(), new Date(year + 1, 0, 1).getTime());
+      return store.listRecordsBetween(user, startMs, endMs);
     },
     [user],
   );
 
   const value = useMemo<RecordsContextValue>(
-    () => ({ records, options, status, error, notice, setNotice, refresh, getRecord, save, remove, updateOptions, loadYear }),
-    [records, options, status, error, notice, refresh, getRecord, save, remove, updateOptions, loadYear],
+    () => ({ records, options, status, error, notice, setNotice, refresh, getRecord, save, remove, updateOptions, loadRange }),
+    [records, options, status, error, notice, refresh, getRecord, save, remove, updateOptions, loadRange],
   );
 
   return <RecordsContext.Provider value={value}>{children}</RecordsContext.Provider>;
