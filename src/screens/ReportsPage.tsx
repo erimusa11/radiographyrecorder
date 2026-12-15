@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, RefreshControl, ScrollView, type ScrollViewInstance, StyleSheet, View } from 'react-native';
 
 import { LungMark } from '@/components/brand/LungMark';
+import { CategoryFilter } from '@/components/reports/CategoryFilter';
 import { DoctorsReport } from '@/components/reports/DoctorsReport';
 import { type PdfAction, PdfBar } from '@/components/reports/PdfBar';
 import { DayStepper, MonthStepper, StatTile } from '@/components/reports/PeriodControls';
@@ -16,29 +17,48 @@ import { useStock } from '@/context/StockContext';
 import { type RecordRange, useRangeRecords } from '@/hooks/useRangeRecords';
 import { downloadReportPdf, printReport } from '@/lib/reportPdf';
 import { colors, space } from '@/theme';
+import type { VisitType } from '@/types/record';
 import type { ReportDoc, ReportKind } from '@/types/reportDoc';
 import { addDays, formatDate, formatWeekday, MONTH_NAMES, startOfDay } from '@/utils/dates';
 import {
+  buildCategoriesDoc,
   buildDoctorsDoc,
   buildExamsDoc,
   buildOverviewDoc,
   buildPatientsDoc,
   buildRegisterDoc,
   buildStockDoc,
+  inCategory,
   type Period,
   periodLabel,
   periodTotals,
+  withCategory,
 } from '@/utils/reportDocs';
 import { buildReport, type Scope } from '@/utils/reports';
+import { visitName } from '@/utils/visitTypes';
 
 const { reports } = strings;
 
 /** How many years back the month and day arrows can go. */
 const YEARS_BACK = 5;
 
-const PERIOD_KINDS: readonly ReportKind[] = ['doctors', 'overview', 'exams', 'patients'];
+const PERIOD_KINDS: readonly ReportKind[] = ['doctors', 'overview', 'exams', 'patients', 'categories'];
 
-/** The Raporte tab: six reports, each with its own period, and a PDF of whatever is on the screen. */
+/**
+ * The reports the category filter narrows. The category report already shows the three side by side, and the stock
+ * has no categories, so neither gets the filter.
+ */
+const FILTER_KINDS: readonly ReportKind[] = ['doctors', 'overview', 'exams', 'patients', 'register'];
+
+/** What to say when a report has nothing in it; a chosen category is named, so it is clear the period itself is not empty. */
+function emptyMessage(kind: ReportKind, category: VisitType | null, day: number): string {
+  if (kind === 'stock') return reports.emptyStock;
+  const name = category ? visitName(category) : null;
+  if (kind === 'register') return name ? reports.emptyDayFiltered(formatDate(day), name) : reports.emptyDay(formatDate(day));
+  return name ? reports.emptyPeriodFiltered(name) : reports.emptyPeriod;
+}
+
+/** The Raporte tab: seven reports, each with its own period (and most with a category filter), and a PDF of whatever is on the screen. */
 export function ReportsPage({ active }: { active: boolean }) {
   const stockState = useStock();
   const { stock, buy, loaded: stockLoaded, status: stockStatus, error: stockError, load: loadStock, refresh: refreshStock } = stockState;
@@ -60,6 +80,8 @@ export function ReportsPage({ active }: { active: boolean }) {
   const [month, setMonth] = useState(newest.getMonth());
   const [scope, setScope] = useState<Scope>('month');
   const [day, setDay] = useState(today);
+  // The chosen category, kept when another report is picked; null means all of them.
+  const [visit, setVisit] = useState<VisitType | null>(null);
   const [pdfBusy, setPdfBusy] = useState<PdfAction | null>(null);
   const [pdfError, setPdfError] = useState<string | null>(null);
   const scroller = useRef<ScrollViewInstance>(null);
@@ -78,30 +100,41 @@ export function ReportsPage({ active }: { active: boolean }) {
   const { records, status, error, refreshing, reload } = useRangeRecords(range, active);
 
   const period = useMemo<Period>(() => ({ year, month, scope }), [year, month, scope]);
-  const totals = useMemo(() => (records && PERIOD_KINDS.includes(kind) ? periodTotals(records, year, month) : null), [records, kind, year, month]);
-  const report = useMemo(() => (records && kind === 'doctors' ? buildReport(records, year, month) : null), [records, kind, year, month]);
 
-  const doc = useMemo<ReportDoc | null>(() => {
+  // The chosen category narrows the records before anything is counted, so the two big numbers, the lists and the PDF all agree.
+  const category = FILTER_KINDS.includes(kind) ? visit : null;
+  const shown = useMemo(() => (records ? inCategory(records, category) : null), [records, category]);
+
+  const totals = useMemo(() => (shown && PERIOD_KINDS.includes(kind) ? periodTotals(shown, year, month) : null), [shown, kind, year, month]);
+  const report = useMemo(() => (shown && kind === 'doctors' ? buildReport(shown, year, month) : null), [shown, kind, year, month]);
+
+  const built = useMemo<ReportDoc | null>(() => {
     switch (kind) {
       case 'doctors':
         return report ? buildDoctorsDoc(report, period) : null;
       case 'overview':
-        return records ? buildOverviewDoc(records, period) : null;
+        return shown ? buildOverviewDoc(shown, period) : null;
       case 'exams':
-        return records ? buildExamsDoc(records, period) : null;
+        return shown ? buildExamsDoc(shown, period) : null;
       case 'patients':
-        return records ? buildPatientsDoc(records, period) : null;
+        return shown ? buildPatientsDoc(shown, period) : null;
+      case 'categories':
+        return shown ? buildCategoriesDoc(shown, period) : null;
       case 'register':
-        return records ? buildRegisterDoc(records, day) : null;
+        return shown ? buildRegisterDoc(shown, day) : null;
       case 'stock':
         return stockLoaded ? buildStockDoc(stock, buy, now) : null;
     }
-  }, [kind, report, records, period, day, stockLoaded, stock, buy, now]);
+  }, [kind, report, shown, period, day, stockLoaded, stock, buy, now]);
+  // The category goes on the PDF's title line and into its file name.
+  const doc = useMemo(() => (built ? withCategory(built, category) : null), [built, category]);
 
   const atNewest = year === newest.getFullYear() && month === newest.getMonth();
   const atOldest = year === newest.getFullYear() - YEARS_BACK && month === 0;
   const label = periodLabel(period);
   const unit = kind === 'doctors' ? reports.referrals : reports.examsUnit;
+  // What the doctors report writes next to its lists: the period, and the category when one is chosen.
+  const shownLabel = category ? `${label}  ·  ${visitName(category)}` : label;
 
   function shiftMonth(delta: number) {
     let nextYear = year;
@@ -162,12 +195,11 @@ export function ReportsPage({ active }: { active: boolean }) {
       </View>
     );
   } else if (totals && totals.year === 0) {
-    body = <EmptyState text={reports.emptyYear(year)} />;
+    body = <EmptyState text={category ? reports.emptyYearFiltered(year, visitName(category)) : reports.emptyYear(year)} />;
   } else if (doc?.empty) {
-    const text = kind === 'register' ? reports.emptyDay(formatDate(day)) : kind === 'stock' ? reports.emptyStock : reports.emptyPeriod;
-    body = <EmptyState text={text} />;
+    body = <EmptyState text={emptyMessage(kind, category, day)} />;
   } else if (kind === 'doctors' && report) {
-    body = <DoctorsReport key={`${year}-${month}`} report={report} scope={scope} periodLabel={label} />;
+    body = <DoctorsReport key={`${year}-${month}-${category ?? 'all'}`} report={report} scope={scope} periodLabel={shownLabel} />;
   } else if (doc) {
     body = <ReportBlocks blocks={doc.blocks} />;
   }
@@ -237,6 +269,8 @@ export function ReportsPage({ active }: { active: boolean }) {
             onToday={day === today ? undefined : () => setDay(today)}
           />
         ) : null}
+
+        {FILTER_KINDS.includes(kind) ? <CategoryFilter value={visit} onChange={setVisit} /> : null}
 
         {pdfError ? <Banner tone="error" message={pdfError} /> : null}
         {body}

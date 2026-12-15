@@ -12,11 +12,12 @@ const KINDS: { key: ReportKind; icon: IconName }[] = [
   { key: 'overview', icon: 'chart' },
   { key: 'exams', icon: 'film' },
   { key: 'patients', icon: 'users' },
+  { key: 'categories', icon: 'tag' },
   { key: 'register', icon: 'calendar' },
   { key: 'stock', icon: 'package' },
 ];
 
-/** The six reports as a grid of tiles, all visible at once (a scrolling row would hide some of them). */
+/** The seven reports as a grid of tiles, all visible at once (a scrolling row would hide some of them). */
 export function ReportPicker({ value, onChange }: { value: ReportKind; onChange: (kind: ReportKind) => void }) {
   return (
     <View style={styles.grid} accessibilityRole="tablist" accessibilityLabel={strings.reports.pickReport}>

@@ -3,8 +3,20 @@
 //   node --import ./tests/register-ts.mjs tests/report-docs.test.mjs
 import assert from 'node:assert';
 
-const { buildDoctorsDoc, buildExamsDoc, buildOverviewDoc, buildPatientsDoc, buildRegisterDoc, buildStockDoc, fileSlug, inPeriod, periodTotals } =
-  await import('@/utils/reportDocs');
+const {
+  buildCategoriesDoc,
+  buildDoctorsDoc,
+  buildExamsDoc,
+  buildOverviewDoc,
+  buildPatientsDoc,
+  buildRegisterDoc,
+  buildStockDoc,
+  fileSlug,
+  inCategory,
+  inPeriod,
+  periodTotals,
+  withCategory,
+} = await import('@/utils/reportDocs');
 const { buildReport } = await import('@/utils/reports');
 const { renderReportHtml, escapeHtml } = await import('@/utils/reportHtml');
 const { startOfDay, addDays } = await import('@/utils/dates');
@@ -51,6 +63,20 @@ const records = [
 const NOV = { year: 2026, month: 10, scope: 'month' };
 const YEAR = { year: 2026, month: 10, scope: 'year' };
 const find = (doc, kind, title) => doc.blocks.find((b) => b.kind === kind && (title === undefined || b.title === title));
+
+// Records with the category (me rekomandim / pa rekomandim / me faturë): some saved before it existed, one with a junk value.
+const catRecords = [
+  rec(at(2026, 11, 3, 9, 0), { fullName: 'Ana Ndreu', visitType: 'referral' }),
+  rec(at(2026, 11, 3, 10, 0), { fullName: 'Besnik Cani', visitType: 'referral' }),
+  rec(at(2026, 11, 3, 11, 0), { fullName: 'Dritan Gjoni', visitType: 'invoice' }),
+  rec(at(2026, 11, 10, 9, 0), { fullName: 'Edlira Pema', visitType: 'noReferral' }),
+  rec(at(2026, 11, 10, 10, 0), { fullName: 'Fatmir Zeka', visitType: 'invoice' }),
+  rec(at(2026, 11, 10, 11, 0), { fullName: 'Gentiana Koci' }),
+  rec(at(2026, 11, 12, 9, 0), { fullName: 'Hana Lika', visitType: 'bogus' }),
+  rec(at(2026, 10, 5, 9, 0), { fullName: 'Ilir Mema', visitType: 'invoice' }),
+  rec(at(2026, 3, 5, 9, 0), { fullName: 'Jeta Nika', visitType: 'noReferral' }),
+  rec(at(2025, 12, 31, 23, 0), { fullName: 'Kujtim Osja', visitType: 'referral' }),
+];
 
 check('inPeriod: a month, a year, and the year edge', () => {
   assert.strictEqual(inPeriod(records, NOV).length, 4);
@@ -132,6 +158,124 @@ check('patients: places beyond the top eight are put together', () => {
   assert.deepStrictEqual([places.rows.at(-1).label, places.rows.at(-1).value], ['Të tjera', 4]);
 });
 
+check('categories (month): counts and shares, a table by day with a total row, "Pa caktuar" because some have none', () => {
+  const doc = buildCategoriesDoc(catRecords, NOV);
+  assert.strictEqual(doc.empty, false);
+  assert.strictEqual(doc.fileName, 'Raporti-sipas-kategorise-nentor-2026');
+  const stats = find(doc, 'stats').items;
+  assert.deepStrictEqual(stats.map((s) => [s.label, s.value, s.sub]), [
+    ['Ekzaminime', '7', undefined],
+    ['Me rekomandim', '2', '29%'],
+    ['Pa rekomandim', '1', '14%'],
+    ['Me faturë', '2', '29%'],
+  ]);
+  const bars = find(doc, 'bars', 'Sipas kategorisë');
+  assert.deepStrictEqual(bars.rows.map((r) => [r.label, r.value]), [['Me rekomandim', 2], ['Pa rekomandim', 1], ['Me faturë', 2], ['Pa caktuar', 2]]);
+  const table = find(doc, 'table', 'Kategoritë sipas ditëve');
+  assert.deepStrictEqual(table.columns.map((c) => c.label), ['Dita', 'Me rekomandim', 'Pa rekomandim', 'Me faturë', 'Pa caktuar', 'Gjithsej']);
+  assert.deepStrictEqual(table.rows.map((r) => r.cells), [
+    ['3 nëntor', '2', '0', '1', '0', '3'],
+    ['10 nëntor', '0', '1', '1', '1', '3'],
+    ['12 nëntor', '0', '0', '0', '1', '1'],
+  ]);
+  assert.deepStrictEqual(table.foot, ['Gjithsej', '2', '1', '2', '2', '7']);
+  assert.ok(table.rows.every((r) => r.cells.length === table.columns.length && r.title && r.lead));
+  assert.strictEqual(table.foot.length, table.columns.length);
+  assert.strictEqual(table.rows[1].meta, 'Pa rekomandim 1  ·  Me faturë 1  ·  Pa caktuar 1', 'a name and its number never split across lines');
+  assert.strictEqual(table.rows[1].meta.replace(/ /g, ' '), 'Pa rekomandim 1  ·  Me faturë 1  ·  Pa caktuar 1');
+});
+
+check('categories: a history where every record has a category shows just the three, and a bogus value counts as none', () => {
+  const clean = catRecords.filter((r) => r.visitType === 'referral' || r.visitType === 'invoice' || r.visitType === 'noReferral');
+  const doc = buildCategoriesDoc(clean, NOV);
+  const table = find(doc, 'table');
+  assert.deepStrictEqual(table.columns.map((c) => c.label), ['Dita', 'Me rekomandim', 'Pa rekomandim', 'Me faturë', 'Gjithsej']);
+  assert.deepStrictEqual(find(doc, 'bars').rows.map((r) => r.label), ['Me rekomandim', 'Pa rekomandim', 'Me faturë']);
+  assert.deepStrictEqual(table.foot, ['Gjithsej', '2', '1', '2', '5']);
+  const junk = buildCategoriesDoc([rec(at(2026, 11, 2), { visitType: 'bogus' })], NOV);
+  assert.deepStrictEqual(find(junk, 'stats').items.map((s) => s.value), ['1', '0', '0', '0']);
+  assert.deepStrictEqual(find(junk, 'bars').rows.map((r) => [r.label, r.value]).at(-1), ['Pa caktuar', 1]);
+});
+
+check('categories (year): month by month, only months that have exams, in calendar order', () => {
+  const doc = buildCategoriesDoc(catRecords, YEAR);
+  const table = find(doc, 'table', 'Kategoritë sipas muajve');
+  assert.strictEqual(table.columns[0].label, 'Muaji');
+  assert.deepStrictEqual(table.rows.map((r) => r.cells), [
+    ['Mars', '0', '1', '0', '0', '1'],
+    ['Tetor', '0', '0', '1', '0', '1'],
+    ['Nëntor', '2', '1', '2', '2', '7'],
+  ]);
+  assert.deepStrictEqual(table.foot, ['Gjithsej', '2', '2', '3', '2', '9']);
+  assert.deepStrictEqual(find(doc, 'stats').items.map((s) => s.value), ['9', '2', '2', '3']);
+});
+
+check('categories: a period with no exams is empty, and last year is not counted', () => {
+  assert.strictEqual(buildCategoriesDoc(catRecords, { year: 2026, month: 0, scope: 'month' }).empty, true);
+  assert.strictEqual(buildCategoriesDoc([], YEAR).empty, true);
+  assert.strictEqual(find(buildCategoriesDoc(catRecords, YEAR), 'stats').items[0].value, '9');
+});
+
+check('inCategory: one category, or everything when none is chosen; a record with none never matches a category', () => {
+  assert.strictEqual(inCategory(catRecords, null).length, catRecords.length);
+  assert.deepStrictEqual(inCategory(catRecords, 'invoice').map((r) => r.fullName), ['Dritan Gjoni', 'Fatmir Zeka', 'Ilir Mema']);
+  assert.deepStrictEqual(inCategory(catRecords, 'noReferral').map((r) => r.fullName), ['Edlira Pema', 'Jeta Nika']);
+  assert.strictEqual(inCategory(catRecords, 'referral').length, 3);
+  assert.ok(!inCategory(catRecords, 'referral').some((r) => r.fullName === 'Gentiana Koci' || r.fullName === 'Hana Lika'));
+});
+
+check('a category narrows every report, and the numbers agree with the plain count', () => {
+  const invoice = inCategory(catRecords, 'invoice');
+  assert.deepStrictEqual(periodTotals(invoice, 2026, 10), { month: 2, year: 3 });
+  assert.deepStrictEqual(find(buildOverviewDoc(invoice, NOV), 'stats').items.map((s) => s.value).slice(0, 2), ['2', '2']);
+  assert.strictEqual(find(buildExamsDoc(invoice, NOV), 'stats').items[0].value, '2');
+  assert.strictEqual(find(buildPatientsDoc(invoice, YEAR), 'stats').items[0].value, '3');
+  assert.strictEqual(buildRegisterDoc(invoice, startOfDay(at(2026, 11, 10))).blocks.find((b) => b.kind === 'table').rows.length, 1);
+  assert.strictEqual(buildRegisterDoc(inCategory(catRecords, 'referral'), startOfDay(at(2026, 11, 10))).empty, true);
+  assert.strictEqual(buildExamsDoc(inCategory(catRecords, 'noReferral'), NOV).empty, false);
+  assert.strictEqual(buildExamsDoc(inCategory(catRecords, 'noReferral'), { year: 2026, month: 0, scope: 'month' }).empty, true);
+});
+
+check('withCategory: the title line and the file name say which category; with none the report is left alone', () => {
+  const doc = buildRegisterDoc(catRecords, startOfDay(at(2026, 11, 10)));
+  assert.strictEqual(withCategory(doc, null), doc);
+  const filtered = withCategory(doc, 'invoice');
+  assert.strictEqual(filtered.period, 'E martë, 10 nëntor 2026  ·  Me faturë');
+  assert.strictEqual(filtered.fileName, 'Regjistri-2026-11-10-me-fature');
+  assert.match(filtered.fileName, /^[A-Za-z0-9-]+$/);
+  assert.strictEqual(doc.fileName, 'Regjistri-2026-11-10', 'the report it came from is not changed');
+  assert.strictEqual(withCategory(buildExamsDoc(catRecords, NOV), 'noReferral').fileName, 'Ekzaminimet-dhe-filmat-nentor-2026-pa-rekomandim');
+  assert.strictEqual(withCategory(buildOverviewDoc(catRecords, YEAR), 'referral').fileName, 'Permbledhja-e-punes-viti-2026-me-rekomandim');
+});
+
+check('register: the category is a column, a word on the phone card, and a dash when there is none', () => {
+  const doc = buildRegisterDoc(catRecords, startOfDay(at(2026, 11, 10)));
+  const table = doc.blocks.find((b) => b.kind === 'table');
+  assert.strictEqual(table.columns.at(-1).label, 'Kategoria');
+  assert.deepStrictEqual(table.rows.map((r) => r.cells.at(-1)), ['Pa rekomandim', 'Me faturë', '–']);
+  assert.ok(table.rows.every((r) => r.cells.length === table.columns.length));
+  assert.ok(table.rows[0].meta.endsWith('  ·  Pa rekomandim'));
+  assert.ok(!table.rows[2].meta.endsWith('·'), 'no dangling separator for a record with no category');
+  assert.ok(!table.rows[2].meta.includes('Pa caktuar'));
+});
+
+check('register: a record saved before the category existed reads exactly as it always did', () => {
+  const doc = buildRegisterDoc(records, startOfDay(at(2026, 11, 3)));
+  const table = doc.blocks.find((b) => b.kind === 'table');
+  assert.deepStrictEqual(table.rows.map((r) => r.cells.at(-1)), ['–', '–', '–']);
+  assert.strictEqual(table.rows[1].meta, '8 vjeç  ·  Gjoksi  ·  18 × 24 cm  ·  Mjeku: dr gashi');
+});
+
+check('HTML: the category report and a filtered report say so on the page', () => {
+  const html = renderReportHtml(buildCategoriesDoc(catRecords, NOV), at(2026, 12, 15, 10, 42));
+  assert.ok(html.includes('Raporti sipas kategorisë'));
+  assert.ok(html.includes('Pa caktuar') && html.includes('Me faturë') && html.includes('Me rekomandim') && html.includes('Pa rekomandim'));
+  const filtered = renderReportHtml(withCategory(buildExamsDoc(inCategory(catRecords, 'invoice'), NOV), 'invoice'), 0);
+  assert.ok(filtered.includes('<b>Nëntor 2026  ·  Me faturë</b>'));
+  const register = renderReportHtml(buildRegisterDoc(catRecords, startOfDay(at(2026, 11, 10))), 0);
+  assert.ok(register.includes('<th>Kategoria</th>') && register.includes('<td>Me faturë</td>') && register.includes('<td>–</td>'));
+});
+
 check('register: rows in time order, numbered, matching phone and print views', () => {
   const doc = buildRegisterDoc(records, startOfDay(at(2026, 11, 3)));
   assert.strictEqual(doc.period, 'E martë, 3 nëntor 2026');
@@ -205,6 +349,8 @@ check('HTML: every kind of report renders every kind of block', () => {
     buildOverviewDoc(records, NOV),
     buildExamsDoc(records, YEAR),
     buildPatientsDoc(records, NOV),
+    buildCategoriesDoc(records, NOV),
+    buildCategoriesDoc(catRecords, YEAR),
     buildDoctorsDoc(buildReport(records, 2026, 10), YEAR),
     buildRegisterDoc(records, startOfDay(at(2026, 11, 3))),
   ];

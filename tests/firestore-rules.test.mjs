@@ -1,4 +1,4 @@
-// Tests for firestore.rules, run against the local Firestore emulator (58 checks). Not part of the app or its build.
+// Tests for firestore.rules, run against the local Firestore emulator (70 checks). Not part of the app or its build.
 //
 // Needs Java (Android Studio's bundled one works). To run, in an empty temporary folder:
 //   npm init -y && npm i @firebase/rules-unit-testing@5 firebase@12 firebase-tools@14
@@ -36,6 +36,8 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   const db = ctx.firestore();
   await setDoc(doc(db, 'staff/staff1'), { active: true });
   await setDoc(doc(db, 'radiographs/r1'), rec('staff1'));
+  // A record saved before the category existed: it has none, and must stay editable.
+  await setDoc(doc(db, 'radiographs/r2'), rec('staff1'));
   await setDoc(doc(db, 'stock/s1'), stock('staff1'));
   // A line saved before the amount existed: no quantity, no unit.
   await setDoc(doc(db, 'shopping/b1'), { name: 'Vjetër', done: false, createdAt: now, updatedAt: now, createdBy: 'staff1', updatedBy: 'staff1' });
@@ -97,6 +99,20 @@ await no('creation time cannot be changed', () => updateDoc(doc(staff, 'radiogra
 await no('creator cannot be changed', () => updateDoc(doc(staff, 'radiographs/r1'), { createdBy: 'staff2', updatedAt: later, updatedBy: 'staff1' }));
 await no('an update cannot claim another editor', () => updateDoc(doc(staff, 'radiographs/r1'), { updatedAt: later, updatedBy: 'staff2' }));
 await ok('staff can delete a record', () => deleteDoc(doc(staff, 'radiographs/a1b2c3d4')));
+
+// --- the category of a record (with a referral, without one, or with an invoice)
+for (const visitType of ['referral', 'noReferral', 'invoice']) {
+  await ok(`staff can create a record with the category "${visitType}"`, () => setDoc(doc(staff, `radiographs/c-${visitType}`), rec('staff1', { visitType })));
+}
+await no('a category that is not one of the three is refused', () => setDoc(doc(staff, 'radiographs/v1'), rec('staff1', { visitType: 'free' })));
+await no('an empty category is refused', () => setDoc(doc(staff, 'radiographs/v2'), rec('staff1', { visitType: '' })));
+await no('a category that is not text is refused', () => setDoc(doc(staff, 'radiographs/v3'), rec('staff1', { visitType: 1 })));
+await no('non-staff cannot create a record with a category', () => setDoc(doc(outsider, 'radiographs/v4'), rec('outsider', { visitType: 'invoice' })));
+await ok('a record saved before the category existed can be given one', () => updateDoc(doc(staff, 'radiographs/r1'), { visitType: 'invoice', updatedAt: later, updatedBy: 'staff1' }));
+await ok('the category can be changed to another of the three', () => updateDoc(doc(staff, 'radiographs/r1'), { visitType: 'noReferral', updatedAt: later, updatedBy: 'staff1' }));
+await no('the category cannot be changed to something else', () => updateDoc(doc(staff, 'radiographs/r1'), { visitType: 'other', updatedAt: later, updatedBy: 'staff1' }));
+await ok('a record can still be corrected after it has a category', () => updateDoc(doc(staff, 'radiographs/r1'), { fullName: 'Ana Leka', updatedAt: later, updatedBy: 'staff1' }));
+await ok('an old record without a category can still be corrected', () => updateDoc(doc(staff, 'radiographs/r2'), { residence: 'Durrës', updatedAt: later, updatedBy: 'staff1' }));
 
 // --- stock
 await ok('staff can create a stock item', () => setDoc(doc(staff, 'stock/n1'), stock('staff1')));

@@ -17,6 +17,7 @@ import { AppText } from '@/components/ui/AppText';
 import { Banner, type BannerTone } from '@/components/ui/Banner';
 import { BrandLoader } from '@/components/ui/BrandLoader';
 import { Card } from '@/components/ui/Card';
+import { ChoiceGroup } from '@/components/ui/ChoiceGroup';
 import { ComboField } from '@/components/ui/ComboField';
 import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { GlowField } from '@/components/ui/GlowField';
@@ -28,17 +29,20 @@ import { Screen } from '@/components/ui/Screen';
 import { strings } from '@/constants/strings';
 import { useRecords } from '@/context/RecordsContext';
 import { colors, MIN_TARGET, space } from '@/theme';
-import type { PatientRecord, RecordFields } from '@/types/record';
+import type { PatientRecord, RecordFields, VisitType } from '@/types/record';
 import { dataErrorMessage } from '@/utils/dataErrors';
 import { formatDateTime } from '@/utils/dates';
 import { haptic } from '@/utils/haptics';
 import { canonicalValue, cleanText, makeId } from '@/utils/text';
+import { VISIT_OPTIONS, visitOf } from '@/utils/visitTypes';
 
 const { record, validation, list, confirm } = strings;
 
-type FieldKey = 'fullName' | 'idNumber' | 'residence' | 'age' | 'doctor' | 'examType' | 'filmType';
+type FieldKey = 'fullName' | 'idNumber' | 'residence' | 'age' | 'doctor' | 'examType' | 'filmType' | 'visitType';
+/** The fields that are typed into (the category is chosen from a short list instead, so it has no input to focus). */
+type InputKey = Exclude<FieldKey, 'visitType'>;
 type FieldErrors = Partial<Record<FieldKey, string>>;
-type Section = 'patient' | 'exam';
+type Section = 'patient' | 'exam' | 'visit';
 /** The three type-or-choose fields, and which saved list each one uses. */
 type ComboKey = 'doctor' | 'exam' | 'film';
 const LIST_OF: Record<ComboKey, 'doctors' | 'examTypes' | 'filmTypes'> = { doctor: 'doctors', exam: 'examTypes', film: 'filmTypes' };
@@ -51,8 +55,9 @@ const SECTION_OF: Record<FieldKey, Section> = {
   doctor: 'exam',
   examType: 'exam',
   filmType: 'exam',
+  visitType: 'visit',
 };
-const FIELD_ORDER: FieldKey[] = ['fullName', 'idNumber', 'residence', 'age', 'doctor', 'examType', 'filmType'];
+const FIELD_ORDER: FieldKey[] = ['fullName', 'idNumber', 'residence', 'age', 'doctor', 'examType', 'filmType', 'visitType'];
 
 /** The page for a record: new when there is no `id`, otherwise changing (or deleting) that record. */
 export default function RecordScreen() {
@@ -98,13 +103,18 @@ export default function RecordScreen() {
   return <RecordForm goBack={goBack} onRemoved={() => setRemoved(true)} />;
 }
 
-function SectionLabel({ text }: { text: string }) {
+function SectionLabel({ text, note }: { text: string; note?: string }) {
   return (
     <View style={styles.sectionLabel}>
       <View style={styles.sectionDot} />
-      <AppText variant="hud" color={colors.aqua}>
+      <AppText variant="hud" color={colors.aqua} style={styles.sectionText}>
         {text}
       </AppText>
+      {note ? (
+        <AppText variant="hud" color={colors.textSubtle} style={styles.optionalText}>
+          {note}
+        </AppText>
+      ) : null}
     </View>
   );
 }
@@ -130,6 +140,9 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
   const [doctor, setDoctor] = useState(existing?.referringDoctor ?? '');
   const [examType, setExamType] = useState(existing?.examType ?? '');
   const [filmType, setFilmType] = useState(existing?.filmType ?? '');
+  const [visitType, setVisitType] = useState<VisitType | null>(existing ? (visitOf(existing) ?? null) : null);
+  // Every new record needs its category. A record saved before the category existed can still be corrected without it.
+  const visitOptional = existing !== undefined && visitOf(existing) === undefined;
 
   const [errors, setErrors] = useState<FieldErrors>({});
   const [banner, setBanner] = useState<{ tone: BannerTone; message: string } | null>(null);
@@ -146,7 +159,7 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
   const draftAt = useRef<number | null>(null);
 
   const scrollRef = useRef<ScrollViewInstance>(null);
-  const sectionY = useRef<Record<Section, number>>({ patient: 0, exam: 0 });
+  const sectionY = useRef<Record<Section, number>>({ patient: 0, exam: 0, visit: 0 });
   const fieldY = useRef<Partial<Record<FieldKey, number>>>({});
 
   const fullNameRef = useRef<TextInputInstance>(null);
@@ -156,7 +169,15 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
   const doctorRef = useRef<TextInputInstance>(null);
   const examTypeRef = useRef<TextInputInstance>(null);
   const filmTypeRef = useRef<TextInputInstance>(null);
-  const refs = { fullName: fullNameRef, idNumber: idNumberRef, residence: residenceRef, age: ageRef, doctor: doctorRef, examType: examTypeRef, filmType: filmTypeRef };
+  const refs: Record<InputKey, typeof fullNameRef> = {
+    fullName: fullNameRef,
+    idNumber: idNumberRef,
+    residence: residenceRef,
+    age: ageRef,
+    doctor: doctorRef,
+    examType: examTypeRef,
+    filmType: filmTypeRef,
+  };
 
   function scrollToField(key: FieldKey) {
     const y = sectionY.current[SECTION_OF[key]] + (fieldY.current[key] ?? 0);
@@ -204,11 +225,14 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
     const film = canonicalValue(filmType, options.filmTypes);
     if (!film) next.filmType = validation.filmRequired;
 
+    if (!visitType && !visitOptional) next.visitType = validation.visitRequired;
+
     setErrors(next);
     const first = FIELD_ORDER.find((key) => next[key]);
     if (first) {
       setOpenCombo(null);
-      refs[first].current?.focus();
+      if (first === 'visitType') Keyboard.dismiss();
+      else refs[first].current?.focus();
       scrollToField(first);
       return null;
     }
@@ -220,6 +244,8 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
       referringDoctor: canonicalValue(doctor, options.doctors),
       examType: exam,
       filmType: film,
+      // Left out (not undefined) when a record from before the category existed is saved without one.
+      ...(visitType ? { visitType } : {}),
     };
   }
 
@@ -473,6 +499,29 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
             </Card>
           </View>
 
+          <View
+            onLayout={(e: LayoutChangeEvent) => {
+              sectionY.current.visit = e.nativeEvent.layout.y;
+            }}>
+            <Card>
+              <SectionLabel text={record.visitSection} note={visitOptional && !visitType ? record.optional : undefined} />
+              {slot(
+                'visitType',
+                <ChoiceGroup
+                  label={record.visitSection}
+                  options={VISIT_OPTIONS}
+                  value={visitType}
+                  onChange={(key) => {
+                    setVisitType(key);
+                    clearError('visitType');
+                  }}
+                  error={errors.visitType}
+                  disabled={busy}
+                />,
+              )}
+            </Card>
+          </View>
+
           <View style={styles.actions}>
             <GradientButton
               label={existing ? record.saveChanges : record.save}
@@ -543,6 +592,7 @@ const styles = StyleSheet.create({
   headerText: { flex: 1, gap: 2 },
   when: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   sectionLabel: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  sectionText: { flex: 1 },
   sectionDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: colors.aqua },
   optional: { paddingRight: 16, justifyContent: 'center', pointerEvents: 'none' },
   optionalText: { fontSize: 10 },

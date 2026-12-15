@@ -1,5 +1,5 @@
 import { strings } from '@/constants/strings';
-import type { PatientRecord } from '@/types/record';
+import { type PatientRecord, VISIT_TYPES, type VisitType } from '@/types/record';
 import type { BarItem, ColumnItem, ReportBlock, ReportDoc, TableRow } from '@/types/reportDoc';
 import type { BuyItem, StockItem } from '@/types/stock';
 import {
@@ -16,6 +16,7 @@ import {
 import { countOf, type Report, type Scope, sortByScope, type Tally } from '@/utils/reports';
 import { sortBuy, stockLevel } from '@/utils/stock';
 import { cleanText, foldText } from '@/utils/text';
+import { visitName, visitOf } from '@/utils/visitTypes';
 
 const { reports } = strings;
 const text = reports.doc;
@@ -36,6 +37,18 @@ export function inPeriod(records: readonly PatientRecord[], { year, month, scope
     const date = new Date(record.examAt);
     return date.getFullYear() === year && (scope === 'year' || date.getMonth() === month);
   });
+}
+
+/** Only the records of one category; every record when none is chosen. */
+export function inCategory(records: readonly PatientRecord[], category: VisitType | null): readonly PatientRecord[] {
+  return category ? records.filter((record) => visitOf(record) === category) : records;
+}
+
+/** Writes the chosen category on a finished report: after the period on the title line, and at the end of the file name. */
+export function withCategory(doc: ReportDoc, category: VisitType | null): ReportDoc {
+  if (!category) return doc;
+  const name = visitName(category);
+  return { ...doc, period: `${doc.period}  ·  ${name}`, fileName: `${doc.fileName}-${fileSlug(name).toLowerCase()}` };
 }
 
 /** How many records fall in the chosen month, and in the whole year it belongs to. */
@@ -334,6 +347,91 @@ export function buildPatientsDoc(records: readonly PatientRecord[], period: Peri
   };
 }
 
+// ─────────────────────────────────────────── Kategoritë
+
+export function buildCategoriesDoc(records: readonly PatientRecord[], period: Period): ReportDoc {
+  const label = periodLabel(period);
+  const fileName = fileSlug(text.titles.categories, label);
+  const list = inPeriod(records, period);
+  if (list.length === 0) return emptyDoc('categories', label, fileName);
+
+  // One slot for each category, in their usual order, and a last one for the records saved before the category existed.
+  const names = [...VISIT_TYPES.map(visitName), text.unassigned];
+  const slotOf = (record: PatientRecord): number => {
+    const visit = visitOf(record);
+    return visit ? VISIT_TYPES.indexOf(visit) : VISIT_TYPES.length;
+  };
+
+  const total = list.length;
+  const totals = new Array<number>(names.length).fill(0);
+  // A month is told day by day (the key is the start of the day); a year month by month (the key is the month, 0 = January).
+  const groups = new Map<number, number[]>();
+  for (const record of list) {
+    const slot = slotOf(record);
+    totals[slot] += 1;
+    const key = period.scope === 'month' ? startOfDay(record.examAt) : new Date(record.examAt).getMonth();
+    let row = groups.get(key);
+    if (!row) {
+      row = new Array<number>(names.length).fill(0);
+      groups.set(key, row);
+    }
+    row[slot] += 1;
+  }
+  // "Pa caktuar" only appears when there are such records, so a clean history has just the three categories.
+  const shown = totals[VISIT_TYPES.length] > 0 ? names.length : VISIT_TYPES.length;
+
+  const rows: TableRow[] = [...groups.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([key, counts]) => {
+      const rowTotal = counts.reduce((sum, n) => sum + n, 0);
+      const title = period.scope === 'month' ? formatDayMonth(key) : MONTH_NAMES[key];
+      return {
+        cells: [title, ...counts.slice(0, shown).map(String), String(rowTotal)],
+        lead: String(rowTotal),
+        title,
+        // Each "name number" pair is written with no-break spaces, so a long line wraps between pairs and never inside one.
+        meta: counts
+          .slice(0, shown)
+          .map((n, i) => (n > 0 ? `${names[i]} ${n}`.replace(/ /g, ' ') : ''))
+          .filter(Boolean)
+          .join('  ·  '),
+      };
+    });
+
+  return {
+    kind: 'categories',
+    title: text.titles.categories,
+    period: label,
+    fileName,
+    empty: false,
+    blocks: [
+      {
+        kind: 'stats',
+        items: [
+          { label: text.stats.exams, value: String(total) },
+          ...VISIT_TYPES.map((type, i) => ({ label: visitName(type), value: String(totals[i]), sub: percent(totals[i], total) })),
+        ],
+      },
+      bars(
+        text.sections.byCategory,
+        names.slice(0, shown).map((name, i) => ({ label: name, value: totals[i], display: `${totals[i]}  ·  ${percent(totals[i], total)}` })),
+      ),
+      {
+        kind: 'table',
+        title: period.scope === 'month' ? text.sections.categoryByDay : text.sections.categoryByMonth,
+        subtitle: label,
+        columns: [
+          { label: period.scope === 'month' ? text.columns.day : text.columns.month, weight: 2.4 },
+          ...names.slice(0, shown).map((name) => ({ label: name, align: 'right' as const, weight: 2 })),
+          { label: text.total, align: 'right' as const, weight: 1.6 },
+        ],
+        rows,
+        foot: [text.total, ...totals.slice(0, shown).map(String), String(total)],
+      },
+    ],
+  };
+}
+
 // ─────────────────────────────────────────── Regjistri ditor
 
 export function buildRegisterDoc(records: readonly PatientRecord[], day: number): ReportDoc {
@@ -348,14 +446,32 @@ export function buildRegisterDoc(records: readonly PatientRecord[], day: number)
 
   const total = list.length;
   const patients = new Set(list.map(patientKey)).size;
-  const rows: TableRow[] = list.map((record, i) => ({
-    cells: [String(i + 1), formatTime(record.examAt), record.fullName, String(record.age), record.referringDoctor || '–', record.examType, record.filmType],
-    lead: formatTime(record.examAt),
-    title: record.fullName,
-    meta: [strings.list.years(record.age), record.examType, record.filmType, record.referringDoctor ? strings.list.doctor(record.referringDoctor) : '']
-      .filter(Boolean)
-      .join('  ·  '),
-  }));
+  const rows: TableRow[] = list.map((record, i) => {
+    const visit = visitOf(record);
+    return {
+      cells: [
+        String(i + 1),
+        formatTime(record.examAt),
+        record.fullName,
+        String(record.age),
+        record.referringDoctor || '–',
+        record.examType,
+        record.filmType,
+        visit ? visitName(visit) : '–',
+      ],
+      lead: formatTime(record.examAt),
+      title: record.fullName,
+      meta: [
+        strings.list.years(record.age),
+        record.examType,
+        record.filmType,
+        record.referringDoctor ? strings.list.doctor(record.referringDoctor) : '',
+        visit ? visitName(visit) : '',
+      ]
+        .filter(Boolean)
+        .join('  ·  '),
+    };
+  });
   const exams = countBy(list, (r) => foldText(r.examType), (r) => r.examType).sort(biggestFirst);
   const films = countBy(list, (r) => foldText(r.filmType), (r) => r.filmType).sort(biggestFirst);
 
@@ -378,13 +494,14 @@ export function buildRegisterDoc(records: readonly PatientRecord[], day: number)
         kind: 'table',
         title: text.sections.register,
         columns: [
-          { label: text.columns.number, align: 'right', weight: 1 },
-          { label: text.columns.time, weight: 1.4 },
-          { label: text.columns.patient, weight: 4 },
-          { label: text.columns.age, align: 'right', weight: 1.2 },
-          { label: text.columns.doctor, weight: 3 },
-          { label: text.columns.exam, weight: 3 },
-          { label: text.columns.film, weight: 2.6 },
+          { label: text.columns.number, align: 'right', weight: 0.9 },
+          { label: text.columns.time, weight: 1.3 },
+          { label: text.columns.patient, weight: 3.6 },
+          { label: text.columns.age, align: 'right', weight: 1.1 },
+          { label: text.columns.doctor, weight: 2.7 },
+          { label: text.columns.exam, weight: 2.6 },
+          { label: text.columns.film, weight: 2.4 },
+          { label: text.columns.category, weight: 2.5 },
         ],
         rows,
       },

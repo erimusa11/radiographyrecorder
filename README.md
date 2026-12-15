@@ -11,7 +11,7 @@ A tool for a radiography clinic's staff. Everything in the app is in Albanian. A
 | Tab | What it is for |
 | --- | --- |
 | **Pacientët** | Every patient record (newest first) with search, and a form to add, change and delete a record. |
-| **Raporte** | Six reports (doctors, summary, exams and films, patients, the daily register, stock), each one downloadable as a PDF. |
+| **Raporte** | Seven reports (doctors, summary, exams and films, patients, categories, the daily register, stock), each one downloadable as a PDF, and most of them can be filtered by category. |
 | **Stoku** | The store room: products with quantities and low-stock warnings, and a list of what has to be bought. |
 
 The tabs are pages side by side: **swipe left or right** to go from Pacientët to Raporte to Stoku, and on to the buy list
@@ -27,15 +27,21 @@ security rules still have to be published (see "Before real use").
 
 ## What a record holds
 
-Name and surname, ID card, residence, age, referring doctor, exam type, film type, and the **exam date and time**
+Name and surname, ID card, residence, age, referring doctor, exam type, film type, the **category**, and the **exam date and time**
 (taken automatically when the record is first saved and never changed afterwards, so reports can rely on it).
 Referring doctor, exam type and film type are type-or-choose fields: pick a saved value or type a new one (it is remembered when the
 record is saved). Their values can be added, renamed and deleted from "Menaxho listën"; saved records keep the text
-they were saved with. Required: name and surname (two words), age, exam type, film type.
+they were saved with. Required: name and surname (two words), age, exam type, film type and the category.
+
+The **category** ("Kategoria", the third card of the form) is one of three choices: **Me rekomandim**, **Pa rekomandim**
+or **Me faturë**. It is saved as `referral`, `noReferral` or `invoice`, shown as a small label on the patient's card in the
+list (and found by the search), and it is what the reports are filtered by. A new record cannot be saved without it. Records
+saved before the category existed have none: they can still be corrected without choosing one (the form marks it
+"opsionale"), and the reports count them as **Pa caktuar**.
 
 ## Reports
 
-The **Raporte** tab has six reports; tap one of the tiles at the top to choose it.
+The **Raporte** tab has seven reports; tap one of the tiles at the top to choose it.
 
 | Report | What it shows |
 | --- | --- |
@@ -43,11 +49,19 @@ The **Raporte** tab has six reports; tap one of the tiles at the top to choose i
 | **Përmbledhje** | Exams, days with exams, average per day and the busiest day; exams per day (or per month for a whole year), per weekday and per hour of the day. |
 | **Ekzaminimet** | The exam types and the films used, each with its share, and every exam + film combination with its count. |
 | **Pacientët** | Different patients, how many came back, average age, age groups, and where they live (the 8 biggest places, the rest together). |
-| **Regjistri** | One day's patients in time order. The arrows change the day and "Sot" jumps back to today. ID card numbers are left out on purpose. |
+| **Kategoritë** | How many exams came with a referral, without one and with an invoice (counts and shares), and a table by day (for a month) or by month (for a year) with one column per category and a total row. "Pa caktuar" is added only when some records have no category. |
+| **Regjistri** | One day's patients in time order, with their category. The arrows change the day and "Sot" jumps back to today. ID card numbers are left out on purpose. |
 | **Stoku** | The products in the store room (out of stock first, then low) and the buy list. |
 
-Mjekët, Përmbledhje, Ekzaminimet and Pacientët work on a month or on the whole year of that month: tap "Muaji" or "Viti"
+Mjekët, Përmbledhje, Ekzaminimet, Pacientët and Kategoritë work on a month or on the whole year of that month: tap "Muaji" or "Viti"
 to choose; both totals are always visible. The month arrows go back up to 5 years.
+
+**Filter by category.** Under the period controls, Mjekët, Përmbledhje, Ekzaminimet, Pacientët and Regjistri have four
+chips: **Të gjitha**, **Me rekomandim**, **Pa rekomandim**, **Me faturë**. A chip narrows the records before anything is
+counted, so the two big numbers, the lists and the PDF all agree. The choice stays when another report is picked. The PDF
+says which category it is for on its title line ("Nëntor 2026 · Me faturë") and in its file name
+(`Regjistri-2026-11-10-me-fature.pdf`). When nothing matches, the message names the category. The category report (which
+already shows the three side by side) and the stock have no filter.
 
 **Shkarko PDF** (the button at the bottom) turns the report on the screen into an A4 PDF with the same numbers. On the
 phone it makes the file and opens the share sheet (save to Files or Drive, send by WhatsApp or email...); the square
@@ -120,6 +134,8 @@ older build does not have them, so make a **new build** before using the PDF but
 3. **Firestore Database > Create database**, then open its **Rules** tab, paste the contents of `firestore.rules`
    and press **Publish**. Records live in `radiographs`, the pick-lists in `settings/options`, the Stoku tab in
    `stock` and `shopping`. Publish the rules again whenever `firestore.rules` changes, or those saves are refused.
+   (The category field was added to the record rules: publish them **before** using a build that has the category, or
+   saving a record is refused. The rules keep it optional, so an older build keeps working in the meantime.)
 4. **The staff list** (the rules need it, otherwise the app can read and save nothing). For every person who signs in:
    copy their **User UID** from Authentication > Users, then in Firestore Database > Data press **Start collection**
    (first time) or **Add document** in the collection `staff`, set **Document ID** to that UID, add one field
@@ -134,7 +150,7 @@ What keeps the data and the phone safe, and what is left for you to watch:
   read and change nothing. The `staff` collection itself cannot be read or changed by the app.
 - **The rules check the data.** Only the known fields, with the right types and sizes; the exam date, the creation time
   and the creator of a record can never be changed; everything not listed is closed. `tests/firestore-rules.test.mjs`
-  runs 58 checks of this against the Firestore emulator (instructions at its top): run it before publishing new rules.
+  runs 70 checks of this against the Firestore emulator (instructions at its top): run it before publishing new rules.
   `tests/chunked-storage.test.js` does the same for the encrypted sign-in storage (25 checks).
 - **The app locks itself.** When a saved sign-in comes back on its own (the app was closed and opened again), and when the
   app returns after more than 30 seconds in the background, a lock screen covers everything until the person proves who
@@ -202,7 +218,7 @@ logo and should not be edited by hand.
 ```
 src/app/            screens (Expo Router): _layout (fonts, splash, sign-in gate), login, index (the three tabs as swipeable pages), record (add/change/delete)
 src/screens/        the pages inside index: RecordsPage (Pacientët), ReportsPage (Raporte), StockPage (Stoku and the buy list)
-src/utils/          reports.ts (the counting behind the Mjekët report), reportDocs.ts (the six reports as plain data), reportHtml.ts (the A4 page behind the PDF), stock.ts (low-stock rule, sorting), text.ts, dates.ts ...
+src/utils/          reports.ts (the counting behind the Mjekët report), reportDocs.ts (the seven reports as plain data, and the category filter), reportHtml.ts (the A4 page behind the PDF), visitTypes.ts (the words for the three categories), stock.ts (low-stock rule, sorting), text.ts, dates.ts ...
 src/components/     brand/ (logo hero), ui/ (reusable pieces, incl. ComboField = type-or-choose field, Pager = the swipeable pages), reports/ (the pieces of the Raporte tab), stock/ (the two Stoku tables) and lock/ (the fingerprint / PIN lock screen)
 src/context/        AuthContext (Firebase Auth + the development demo account), RecordsContext (records + pick-lists), StockContext (stock + buy list)
 src/hooks/          useRangeRecords (reads the records of a year or a day for the reports)

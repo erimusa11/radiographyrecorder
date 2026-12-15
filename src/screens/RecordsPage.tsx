@@ -17,15 +17,22 @@ import { colors, MIN_TARGET, radius, space } from '@/theme';
 import type { PatientRecord } from '@/types/record';
 import { formatWhen } from '@/utils/dates';
 import { foldText } from '@/utils/text';
+import { visitName, visitOf } from '@/utils/visitTypes';
 
 const { list } = strings;
 
 /** How many records are shown at first, and how many more each "Ngarko edhe" press adds. */
 const PAGE_SIZE = 10;
 
+/** "Me rekomandim", "Pa rekomandim", "Me faturë", or nothing for a record saved before the category existed. */
+function categoryOf(record: PatientRecord): string {
+  const visit = visitOf(record);
+  return visit ? visitName(visit) : '';
+}
+
 function matches(record: PatientRecord, query: string): boolean {
   if (!query) return true;
-  return [record.fullName, record.idNumber, record.residence, record.referringDoctor, record.examType, record.filmType].some((value) =>
+  return [record.fullName, record.idNumber, record.residence, record.referringDoctor, record.examType, record.filmType, categoryOf(record)].some((value) =>
     foldText(value).includes(query),
   );
 }
@@ -43,11 +50,12 @@ function Tag({ text, strong = false }: { text: string; strong?: boolean }) {
 
 function RecordCard({ record, onPress }: { record: PatientRecord; onPress: () => void }) {
   const when = formatWhen(record.examAt);
+  const category = categoryOf(record);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${record.fullName}, ${list.years(record.age)}, ${record.examType}, ${when}`}
+      accessibilityLabel={[record.fullName, list.years(record.age), record.examType, when, category].filter(Boolean).join(', ')}
       style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}>
       <View style={styles.cardTop}>
         <AppText variant="heading" numberOfLines={1} style={styles.cardName}>
@@ -55,11 +63,14 @@ function RecordCard({ record, onPress }: { record: PatientRecord; onPress: () =>
         </AppText>
         <Icon name="chevron-right" size={20} color={colors.textSubtle} />
       </View>
-      <View style={styles.when}>
-        <Icon name="clock" size={13} color={colors.aqua} />
-        <AppText variant="caption" color={colors.aqua}>
-          {when}
-        </AppText>
+      <View style={styles.whenRow}>
+        <View style={styles.when}>
+          <Icon name="clock" size={13} color={colors.aqua} />
+          <AppText variant="caption" color={colors.aqua}>
+            {when}
+          </AppText>
+        </View>
+        <Tag text={category} />
       </View>
       <View style={styles.tags}>
         <Tag text={list.years(record.age)} />
@@ -246,7 +257,8 @@ const styles = StyleSheet.create({
   cardPressed: { backgroundColor: 'rgba(255,255,255,0.07)', borderColor: colors.aquaLine },
   cardTop: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
   cardName: { flex: 1 },
-  when: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  whenRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },
+  when: { flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 1 },
   tags: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   tag: {
     borderRadius: radius.pill,

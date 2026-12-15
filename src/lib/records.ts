@@ -16,7 +16,7 @@ import {
 } from 'firebase/firestore';
 
 import { firestore, isLocal, millis, READ_TIMEOUT_MS, readLocal, WRITE_TIMEOUT_MS, writeLocal } from '@/lib/storage';
-import type { PatientRecord, RecordFields, RecordOptions } from '@/types/record';
+import { isVisitType, type PatientRecord, type RecordFields, type RecordOptions } from '@/types/record';
 import type { AppUser } from '@/types/user';
 import { withTimeout } from '@/utils/withTimeout';
 
@@ -47,11 +47,16 @@ function fromDoc(id: string, data: DocumentData): PatientRecord {
     referringDoctor: String(data.referringDoctor ?? ''),
     examType: String(data.examType ?? ''),
     filmType: String(data.filmType ?? ''),
+    // A record saved before the category existed has none.
+    ...(isVisitType(data.visitType) ? { visitType: data.visitType } : {}),
     examAt: millis(data.examAt),
     createdAt: millis(data.createdAt),
     updatedAt: millis(data.updatedAt),
   };
 }
+
+/** Firestore refuses a field whose value is `undefined`, so a field that was left out must not be sent at all. */
+const withoutUndefined = <T extends object>(value: T): T => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined)) as T;
 
 const asStrings = (value: unknown): string[] | undefined =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === 'string') : undefined;
@@ -99,7 +104,7 @@ export async function createRecord(user: AppUser, record: PatientRecord): Promis
   const { id, examAt, createdAt, ...fields } = record;
   await withTimeout(
     setDoc(doc(firestore(), RECORDS, id), {
-      ...fields,
+      ...withoutUndefined(fields),
       examAt: Timestamp.fromMillis(examAt),
       createdAt: Timestamp.fromMillis(createdAt),
       updatedAt: serverTimestamp(),
@@ -116,12 +121,12 @@ export async function updateRecord(user: AppUser, id: string, fields: RecordFiel
     const all = await readLocal<PatientRecord[]>(LOCAL_RECORDS, []);
     await writeLocal(
       LOCAL_RECORDS,
-      all.map((r) => (r.id === id ? { ...r, ...fields, updatedAt: Date.now() } : r)),
+      all.map((r) => (r.id === id ? { ...r, ...withoutUndefined(fields), updatedAt: Date.now() } : r)),
     );
     return;
   }
   await withTimeout(
-    updateDoc(doc(firestore(), RECORDS, id), { ...fields, updatedAt: serverTimestamp(), updatedBy: user.uid }),
+    updateDoc(doc(firestore(), RECORDS, id), { ...withoutUndefined(fields), updatedAt: serverTimestamp(), updatedBy: user.uid }),
     WRITE_TIMEOUT_MS,
   );
 }

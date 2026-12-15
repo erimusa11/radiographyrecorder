@@ -2,7 +2,7 @@
  * A report written down as plain data: the screen draws it as cards and bars, the PDF as a printed page.
  * Both read the same document, so what is on the phone is always what is in the file.
  */
-export type ReportKind = 'doctors' | 'overview' | 'exams' | 'patients' | 'register' | 'stock';
+export type ReportKind = 'doctors' | 'overview' | 'exams' | 'patients' | 'categories' | 'register' | 'stock';
 
 export interface StatItem {
   label: string;

@@ -31,8 +31,10 @@ service cloud.firestore {
     }
 
     // One patient record: only these fields, with sensible types and sizes.
+    // `visitType` (the category: with a referral, without one, or with an invoice) is optional on purpose, so that records
+    // saved before it existed can still be corrected, and an older copy of the app can keep saving while it is being updated.
     function validRecord(data) {
-      return data.keys().hasOnly(['fullName', 'idNumber', 'residence', 'age', 'referringDoctor', 'examType', 'filmType',
+      return data.keys().hasOnly(['fullName', 'idNumber', 'residence', 'age', 'referringDoctor', 'examType', 'filmType', 'visitType',
                                   'examAt', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
         && data.keys().hasAll(['fullName', 'idNumber', 'residence', 'age', 'referringDoctor', 'examType', 'filmType',
                                'examAt', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
@@ -42,6 +44,7 @@ service cloud.firestore {
         && text(data.referringDoctor, 120)
         && text(data.examType, 80) && data.examType.size() > 0
         && text(data.filmType, 80) && data.filmType.size() > 0
+        && (!('visitType' in data) || data.visitType in ['referral', 'noReferral', 'invoice'])
         && data.age is int && data.age >= 0 && data.age <= 120
         && data.examAt is timestamp
         && data.createdAt is timestamp
