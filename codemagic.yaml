@@ -1,0 +1,73 @@
+# Codemagic build for the iPhone app. Codemagic reads this file from the root of the branch it builds (main).
+#
+# This build needs NO Apple Developer account. For that reason Codemagic cannot sign the app, and what comes out is an
+# UNSIGNED .ipa. You sign it yourself, on your own iPhone, with a free Apple ID (Sideloadly or AltStore, see the README,
+# "iPhone build"). A signature made that way lasts 7 days, then the app is signed again the same way.
+# TestFlight and the App Store need a paid Apple Developer account and a signed build; that is not set up here.
+#
+# Start it by hand: Codemagic > the app > Start new build > branch main > workflow "iPhone build". There is no trigger on
+# purpose, so a push to git never uses up build minutes.
+
+workflows:
+  ios-unsigned:
+    name: iPhone build (unsigned .ipa)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      # Expo SDK 58 needs Xcode 26.4 or newer. 27.1 is the Xcode that Expo's own build servers use for SDK 58.
+      xcode: "27.1"
+      node: 22
+      cocoapods: default
+    cache:
+      cache_paths:
+        - $HOME/.npm
+        - $HOME/Library/Caches/CocoaPods
+    scripts:
+      - name: Use the public Firebase settings from eas.json
+        script: |
+          # The six EXPO_PUBLIC_FIREBASE_* values already live in eas.json (the git-ignored .env is not in the repository).
+          # They are public values (they only name the Firebase project), so nothing secret is needed for this build.
+          node -e '
+            const env = require("./eas.json").build.base.env;
+            const names = Object.keys(env);
+            if (names.length < 6) throw new Error("eas.json build.base.env has no Firebase settings");
+            require("fs").appendFileSync(process.env.CM_ENV, names.map(function (name) { return name + "=" + env[name] + "\n"; }).join(""));
+            console.log("Set " + names.join(", "));
+          '
+      - name: Install npm packages
+        script: npm ci
+      - name: Generate the iOS project (Expo prebuild)
+        script: npx expo prebuild --platform ios --no-install
+      - name: Install CocoaPods
+        script: cd ios && pod install
+      - name: Build the app without signing
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          cd ios
+          WORKSPACE="$(ls -d *.xcworkspace | head -n 1)"
+          SCHEME="${WORKSPACE%.xcworkspace}"
+          echo "Building $SCHEME"
+          xcodebuild build \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$CM_BUILD_DIR/build" \
+            CODE_SIGN_IDENTITY="" \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGNING_ALLOWED=NO
+      - name: Pack the .ipa
+        script: |
+          #!/usr/bin/env bash
+          set -euo pipefail
+          APP="$(find "$CM_BUILD_DIR/build/Build/Products/Release-iphoneos" -maxdepth 1 -name '*.app' | head -n 1)"
+          [ -n "$APP" ] || { echo "No .app was built"; exit 1; }
+          mkdir -p "$CM_BUILD_DIR/out/Payload"
+          cp -R "$APP" "$CM_BUILD_DIR/out/Payload/"
+          cd "$CM_BUILD_DIR/out"
+          zip -qry RadiographyRecorder-unsigned.ipa Payload
+          ls -lh RadiographyRecorder-unsigned.ipa
+    artifacts:
+      - out/*.ipa
