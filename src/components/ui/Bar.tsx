@@ -41,21 +41,19 @@ type RowProps = {
   value: number;
   /** The biggest value in the group; the bar is drawn relative to it. */
   max: number;
-  /** Written instead of the bare number, for example "12  ·  34%". */
-  display?: string;
 };
 
 /** One line of a ranking: the name, the number, and a bar under them. */
-export function BarRow({ label, value, max, display }: RowProps) {
+export function BarRow({ label, value, max }: RowProps) {
   const ratio = max > 0 ? value / max : 0;
   return (
-    <View style={styles.row} accessible accessibilityLabel={`${label}: ${display ?? value}`}>
+    <View style={styles.row} accessible accessibilityLabel={`${label}: ${value}`}>
       <View style={styles.top}>
         <AppText variant="body" numberOfLines={1} style={styles.label}>
           {label}
         </AppText>
         <AppText variant="bodyStrong" color={value > 0 ? colors.aqua : colors.textSubtle}>
-          {display ?? value}
+          {value}
         </AppText>
       </View>
       <Bar ratio={value > 0 ? Math.max(ratio, 0.04) : 0} height={6} />

@@ -35,3 +35,13 @@ export interface BuyItem extends BuyFields {
 }
 
 export type StockLevel = 'ok' | 'low' | 'out';
+
+/**
+ * What the stock gave to one record (one entry per record, in the `stockMoves` collection, under the record's own id):
+ * the product the sheets came from and how many were really taken. An empty `itemId` means "settled, nothing taken"
+ * (the person chose not to take old records out of the stock).
+ */
+export interface StockMove {
+  itemId: string;
+  quantity: number;
+}

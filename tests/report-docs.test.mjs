@@ -107,7 +107,7 @@ check('overview (month): totals, busiest day, daily columns, weekdays and hours'
   const hours = find(doc, 'bars', 'Sipas orës së ditës');
   assert.deepStrictEqual(hours.rows.map((r) => r.value), [2, 0, 1, 0, 0, 1]);
   assert.strictEqual(hours.rows[0].label, '09:00 – 10:00');
-  assert.strictEqual(hours.rows[0].display, '2  ·  50%');
+  assert.ok(hours.rows.every((r) => !('display' in r)), 'bars carry the real count only, no percentage');
 });
 
 check('overview (year): twelve month columns, the chosen month lit', () => {
@@ -119,26 +119,44 @@ check('overview (year): twelve month columns, the chosen month lit', () => {
   assert.ok(months.items.every((i) => i.showLabel));
 });
 
-check('exams: bars sorted with shares, combos, total row', () => {
+check('exams: bars sorted by count, combos, total row', () => {
   const doc = buildExamsDoc(records, NOV);
   const exams = find(doc, 'bars', 'Llojet e ekzaminimeve');
-  assert.deepStrictEqual(exams.rows.map((r) => [r.label, r.value, r.display]), [
-    ['Gjoksi', 2, '2  ·  50%'],
-    ['Këmba', 1, '1  ·  25%'],
-    ['Kyçi', 1, '1  ·  25%'],
+  assert.deepStrictEqual(exams.rows.map((r) => [r.label, r.value]), [
+    ['Gjoksi', 2],
+    ['Këmba', 1],
+    ['Kyçi', 1],
   ]);
   const films = find(doc, 'bars', 'Filmat e përdorur');
   assert.deepStrictEqual(films.rows.map((r) => [r.label, r.value]), [['18 × 24 cm', 2], ['24 × 30 cm', 2]]);
   const combos = doc.blocks.find((b) => b.kind === 'table');
   assert.strictEqual(combos.rows.length, 4);
-  assert.deepStrictEqual(combos.foot, ['Gjithsej', '', '4', '100%']);
+  assert.deepStrictEqual(combos.foot, ['Gjithsej', '', '4']);
+  assert.deepStrictEqual(combos.columns.map((c) => c.label), ['Ekzaminimi', 'Filmi', 'Numri']);
   assert.ok(combos.rows.every((r) => r.cells.length === combos.columns.length));
 });
 
-check('a tiny share is written "<1%", never 0%', () => {
+check('no report shows a percentage anywhere: only real counts', () => {
   const many = Array.from({ length: 300 }, (_, i) => rec(at(2026, 11, 1 + (i % 28), 9, 0), { examType: i === 0 ? 'Rrallë' : 'Gjoksi' }));
   const exams = find(buildExamsDoc(many, NOV), 'bars', 'Llojet e ekzaminimeve');
-  assert.strictEqual(exams.rows.at(-1).display, '1  ·  <1%');
+  assert.deepStrictEqual(exams.rows.map((r) => [r.label, r.value]), [['Gjoksi', 299], ['Rrallë', 1]]);
+});
+
+check('no report shows a percentage anywhere: the data of every report holds real counts only', () => {
+  const docs = [
+    buildOverviewDoc(records, NOV),
+    buildOverviewDoc(records, YEAR),
+    buildExamsDoc(records, NOV),
+    buildPatientsDoc(records, NOV),
+    buildCategoriesDoc(catRecords, NOV),
+    buildCategoriesDoc(catRecords, YEAR),
+    buildDoctorsDoc(buildReport(records, 2026, 10), NOV),
+    buildRegisterDoc(catRecords, startOfDay(at(2026, 11, 10))),
+  ];
+  for (const doc of docs) {
+    assert.ok(!doc.empty, doc.kind + ' has data to look at');
+    assert.ok(!JSON.stringify(doc).includes('%'), 'a percent sign was found in the ' + doc.kind + ' report');
+  }
 });
 
 check('patients: distinct people, repeat visits, average age, age groups, places', () => {
@@ -158,16 +176,16 @@ check('patients: places beyond the top eight are put together', () => {
   assert.deepStrictEqual([places.rows.at(-1).label, places.rows.at(-1).value], ['Të tjera', 4]);
 });
 
-check('categories (month): counts and shares, a table by day with a total row, "Pa caktuar" because some have none', () => {
+check('categories (month): counts, a table by day with a total row, "Pa caktuar" because some have none', () => {
   const doc = buildCategoriesDoc(catRecords, NOV);
   assert.strictEqual(doc.empty, false);
   assert.strictEqual(doc.fileName, 'Raporti-sipas-kategorise-nentor-2026');
   const stats = find(doc, 'stats').items;
   assert.deepStrictEqual(stats.map((s) => [s.label, s.value, s.sub]), [
     ['Ekzaminime', '7', undefined],
-    ['Me rekomandim', '2', '29%'],
-    ['Pa rekomandim', '1', '14%'],
-    ['Me faturë', '2', '29%'],
+    ['Me rekomandim', '2', undefined],
+    ['Pa rekomandim', '1', undefined],
+    ['Me faturë', '2', undefined],
   ]);
   const bars = find(doc, 'bars', 'Sipas kategorisë');
   assert.deepStrictEqual(bars.rows.map((r) => [r.label, r.value]), [['Me rekomandim', 2], ['Pa rekomandim', 1], ['Me faturë', 2], ['Pa caktuar', 2]]);

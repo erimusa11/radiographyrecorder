@@ -6,6 +6,7 @@ import {
   getDocs,
   limit,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   Timestamp,
@@ -16,18 +17,18 @@ import {
 import { firestore, isLocal, millis, READ_TIMEOUT_MS, readLocal, updateLocal, WRITE_TIMEOUT_MS } from '@/lib/storage';
 import type { BuyFields, BuyItem, StockFields, StockItem } from '@/types/stock';
 import type { AppUser } from '@/types/user';
-import { sortBuy, sortStock } from '@/utils/stock';
+import { MAX_QUANTITY, sortBuy, sortStock } from '@/utils/stock';
 import { withTimeout } from '@/utils/withTimeout';
 
 // Where things live in Firestore: the products in /stock/{id}, the "Lista për t'u blerë" in /shopping/{id}.
-const STOCK = 'stock';
+export const STOCK = 'stock';
 const SHOPPING = 'shopping';
 const LIST_LIMIT = 1000;
 /** Firestore allows at most 500 writes in one batch. */
 const BATCH_SIZE = 400;
 
 // The development demo account keeps its data on this device only (see storage.ts).
-const LOCAL_STOCK = 'rr.demo.stock.v1';
+export const LOCAL_STOCK = 'rr.demo.stock.v1';
 const LOCAL_BUY = 'rr.demo.shopping.v1';
 
 function stockFromDoc(id: string, data: DocumentData): StockItem {
@@ -86,21 +87,74 @@ export async function createStockItem(user: AppUser, item: StockItem): Promise<v
   );
 }
 
-export async function updateStockItem(user: AppUser, id: string, fields: StockFields): Promise<void> {
+/**
+ * Saves the name, unit and minimum of a product, and the quantity only when `setQuantity` is true (a new count was typed). Otherwise
+ * the quantity stays as it is in the database: the number on the screen may be older (another phone may have taken films out
+ * meanwhile), and writing it back would give those films back. Returns the quantity the product has afterwards.
+ */
+export async function updateStockItem(user: AppUser, id: string, fields: StockFields, setQuantity: boolean): Promise<number> {
   if (isLocal(user)) {
-    await updateLocal<StockItem[]>(LOCAL_STOCK, [], (all) => all.map((i) => (i.id === id ? { ...i, ...fields, updatedAt: Date.now() } : i)));
-    return;
+    let quantity = fields.quantity;
+    let found = false;
+    await updateLocal<StockItem[]>(LOCAL_STOCK, [], (all) =>
+      all.map((item) => {
+        if (item.id !== id) return item;
+        found = true;
+        quantity = setQuantity ? fields.quantity : item.quantity;
+        return { ...item, ...fields, quantity, updatedAt: Date.now() };
+      }),
+    );
+    if (!found) throw Object.assign(new Error('not-found'), { code: 'not-found' });
+    return quantity;
   }
-  await withTimeout(updateDoc(doc(firestore(), STOCK, id), { ...fields, updatedAt: serverTimestamp(), updatedBy: user.uid }), WRITE_TIMEOUT_MS);
+  const db = firestore();
+  return withTimeout(
+    runTransaction(db, async (tx) => {
+      const ref = doc(db, STOCK, id);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw Object.assign(new Error('not-found'), { code: 'not-found' });
+      const quantity = setQuantity ? fields.quantity : Number(snap.data().quantity ?? 0);
+      tx.update(ref, { ...fields, quantity, updatedAt: serverTimestamp(), updatedBy: user.uid });
+      return quantity;
+    }),
+    WRITE_TIMEOUT_MS,
+  );
 }
 
-/** The quick "+" and "−" buttons: changes only the quantity. */
-export async function setStockQuantity(user: AppUser, id: string, quantity: number): Promise<void> {
+/**
+ * The quick "+" and "−" buttons: move the quantity by `delta` from what is in the database right now, not from what the screen
+ * shows (which may be older: films taken out on another phone would be given back), and never below 0.
+ * Returns the quantity the product has afterwards.
+ */
+export async function adjustStockQuantity(user: AppUser, id: string, delta: number): Promise<number> {
+  const clamp = (value: number) => Math.min(MAX_QUANTITY, Math.max(0, value));
   if (isLocal(user)) {
-    await updateLocal<StockItem[]>(LOCAL_STOCK, [], (all) => all.map((i) => (i.id === id ? { ...i, quantity, updatedAt: Date.now() } : i)));
-    return;
+    let quantity = 0;
+    let found = false;
+    await updateLocal<StockItem[]>(LOCAL_STOCK, [], (all) =>
+      all.map((item) => {
+        if (item.id !== id) return item;
+        found = true;
+        quantity = clamp(item.quantity + delta);
+        return { ...item, quantity, updatedAt: Date.now() };
+      }),
+    );
+    if (!found) throw Object.assign(new Error('not-found'), { code: 'not-found' });
+    return quantity;
   }
-  await withTimeout(updateDoc(doc(firestore(), STOCK, id), { quantity, updatedAt: serverTimestamp(), updatedBy: user.uid }), WRITE_TIMEOUT_MS);
+  const db = firestore();
+  return withTimeout(
+    runTransaction(db, async (tx) => {
+      const ref = doc(db, STOCK, id);
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw Object.assign(new Error('not-found'), { code: 'not-found' });
+      const have = Number(snap.data().quantity ?? 0);
+      const quantity = clamp(have + delta);
+      if (quantity !== have) tx.update(ref, { quantity, updatedAt: serverTimestamp(), updatedBy: user.uid });
+      return quantity;
+    }),
+    WRITE_TIMEOUT_MS,
+  );
 }
 
 export async function deleteStockItem(user: AppUser, id: string): Promise<void> {

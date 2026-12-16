@@ -17,9 +17,10 @@ import { haptic } from '@/utils/haptics';
 import { stockLevel } from '@/utils/stock';
 import { foldText } from '@/utils/text';
 
+import { CatchUpCard, CatchUpSheet } from './CatchUp';
 import { StockItemSheet } from './StockItemSheet';
 
-const { stock: text } = strings;
+const { stock: text, stockLink } = strings;
 
 type Props = {
   onMessage: (tone: BannerTone, message: string) => void;
@@ -126,9 +127,10 @@ function StockRow({
 
 /** The "Stoku" table: every product with how many are left, quick + and − buttons, and a warning when it runs low. */
 export function StockPanel({ onMessage }: Props) {
-  const { stock, buy, status, refresh, adjust, addToBuy } = useStock();
+  const { stock, buy, status, refresh, adjust, addToBuy, catchUp } = useStock();
   const [search, setSearch] = useState('');
   const [sheet, setSheet] = useState<{ item?: StockItem } | null>(null);
+  const [catching, setCatching] = useState(false);
 
   const query = foldText(search);
   const shown = useMemo(() => (query ? stock.filter((item) => foldText(item.name).includes(query)) : stock), [stock, query]);
@@ -218,6 +220,16 @@ export function StockPanel({ onMessage }: Props) {
               onAddToList={() => void handleAddToList(item)}
             />
           )}
+          ListHeaderComponent={
+            stock.length > 0 ? (
+              <View style={styles.header}>
+                {catchUp ? <CatchUpCard plan={catchUp} onOpen={() => setCatching(true)} /> : null}
+                <AppText variant="caption" color={colors.textSubtle}>
+                  {stockLink.caption}
+                </AppText>
+              </View>
+            ) : undefined
+          }
           ListEmptyComponent={empty}
           contentContainerStyle={styles.listContent}
           keyboardShouldPersistTaps="handled"
@@ -232,6 +244,16 @@ export function StockPanel({ onMessage }: Props) {
           <GradientButton label={text.add} icon="plus" iconPosition="start" onPress={() => setSheet({})} />
         </View>
       </View>
+
+      {catching && catchUp ? (
+        <CatchUpSheet
+          onClose={() => setCatching(false)}
+          onDone={(tone, message) => {
+            setCatching(false);
+            onMessage(tone, message);
+          }}
+        />
+      ) : null}
 
       {sheet ? (
         <StockItemSheet
@@ -253,6 +275,7 @@ export function StockPanel({ onMessage }: Props) {
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
+  header: { gap: space.md, paddingBottom: 4 },
   search: { paddingHorizontal: 20, paddingBottom: 12 },
   clear: { width: MIN_TARGET, height: MIN_TARGET, alignItems: 'center', justifyContent: 'center' },
   // Room at the end so the last product is never hidden behind the floating button.

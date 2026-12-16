@@ -88,7 +88,7 @@ function Block({ block }: { block: ReportBlock }) {
         <Panel title={block.title} subtitle={block.subtitle}>
           <View style={styles.bars}>
             {block.rows.map((row, index) => (
-              <BarRow key={`${row.label}-${index}`} label={row.label} value={row.value} max={max} display={row.display} />
+              <BarRow key={`${row.label}-${index}`} label={row.label} value={row.value} max={max} />
             ))}
           </View>
         </Panel>

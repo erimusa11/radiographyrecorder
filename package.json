@@ -45,7 +45,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
-    "test": "node --import ./tests/register-ts.mjs tests/report-docs.test.mjs"
+    "test": "node --import ./tests/register-ts.mjs tests/report-docs.test.mjs && node --import ./tests/register-ts.mjs tests/pick-date.test.mjs && node --import ./tests/register-ts.mjs tests/film-stock.test.mjs"
   },
   "private": true
 }

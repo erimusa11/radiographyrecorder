@@ -31,15 +31,24 @@ export const writeLocal = (key: string, value: unknown) => AsyncStorage.setItem(
 let localQueue: Promise<unknown> = Promise.resolve();
 
 /**
+ * Runs `job` once every earlier local change has finished, and lets no later one start before it ends. For a change that reads
+ * and writes more than one stored value (so it cannot be a single `updateLocal`). Inside `job` use `readLocal` and `writeLocal`,
+ * never `updateLocal`, which would wait for this very job.
+ */
+export function exclusiveLocal<T>(job: () => Promise<T>): Promise<T> {
+  const run = localQueue.then(job);
+  localQueue = run.catch(() => {});
+  return run;
+}
+
+/**
  * Reads a locally stored value, changes it and writes it back, one change at a time. Without the queue two quick
  * taps (for example on a "+" button) could both read the old value and the second write would erase the first.
  */
 export function updateLocal<T>(key: string, fallback: T, change: (current: T) => T): Promise<void> {
-  const run = localQueue.then(async () => {
+  return exclusiveLocal(async () => {
     await writeLocal(key, change(await readLocal(key, fallback)));
   });
-  localQueue = run.catch(() => {});
-  return run;
 }
 
 /** A Firestore time (or a plain number, as the local copy stores it) as milliseconds. */

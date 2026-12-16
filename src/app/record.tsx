@@ -1,5 +1,5 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { type ReactNode, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -13,6 +13,8 @@ import {
   View,
 } from 'react-native';
 
+import { DateTimeField } from '@/components/record/DateTimeField';
+import { FilmStockHint } from '@/components/record/FilmStockHint';
 import { AppText } from '@/components/ui/AppText';
 import { Banner, type BannerTone } from '@/components/ui/Banner';
 import { BrandLoader } from '@/components/ui/BrandLoader';
@@ -28,15 +30,21 @@ import { OptionsManager } from '@/components/ui/OptionsManager';
 import { Screen } from '@/components/ui/Screen';
 import { strings } from '@/constants/strings';
 import { useRecords } from '@/context/RecordsContext';
+import { useStock } from '@/context/StockContext';
 import { colors, MIN_TARGET, space } from '@/theme';
 import type { PatientRecord, RecordFields, VisitType } from '@/types/record';
 import { dataErrorMessage } from '@/utils/dataErrors';
 import { formatDateTime } from '@/utils/dates';
 import { haptic } from '@/utils/haptics';
+import { pendingNotice, type StockNotice, withStockNotice } from '@/utils/stockNotice';
 import { canonicalValue, cleanText, makeId } from '@/utils/text';
 import { VISIT_OPTIONS, visitOf } from '@/utils/visitTypes';
+import { withTimeout } from '@/utils/withTimeout';
 
 const { record, validation, list, confirm } = strings;
+
+/** After saving, the page waits this long for the stock to be updated; on a slow connection it goes back to the list without it. */
+const STOCK_WAIT_MS = 8000;
 
 type FieldKey = 'fullName' | 'idNumber' | 'residence' | 'age' | 'doctor' | 'examType' | 'filmType' | 'visitType';
 /** The fields that are typed into (the category is chosen from a short list instead, so it has no input to focus). */
@@ -132,6 +140,12 @@ function OptionalTag() {
 
 function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord; goBack: () => void; onRemoved: () => void }) {
   const { options, save, remove, updateOptions, setNotice } = useRecords();
+  const { prepare, syncRecord, releaseRecord } = useStock();
+
+  // The products are read now, so the note under "Lloji i filmit" can say which one the film is taken from.
+  useEffect(() => {
+    prepare();
+  }, [prepare]);
 
   const [fullName, setFullName] = useState(existing?.fullName ?? '');
   const [idNumber, setIdNumber] = useState(existing?.idNumber ?? '');
@@ -153,10 +167,12 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // A new record gets its id when the form opens and its time when "Ruaj" is first pressed. Both stay the same on a retry,
-  // so a slow connection can never create the record twice.
+  // A new record gets its id when the form opens and its time of entry when "Ruaj" is first pressed. Both stay the same on a
+  // retry, so a slow connection can never create the record twice.
   const [draftId] = useState(makeId);
   const draftAt = useRef<number | null>(null);
+  // The exam date and time chosen by hand (for someone seen on an earlier day). While null, the exam time is the moment of saving.
+  const [chosenAt, setChosenAt] = useState<number | null>(null);
 
   const scrollRef = useRef<ScrollViewInstance>(null);
   const sectionY = useRef<Record<Section, number>>({ patient: 0, exam: 0, visit: 0 });
@@ -260,12 +276,43 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
     Keyboard.dismiss();
     setBusy(true);
     try {
-      // The date and time of the exam are taken now, when the record is saved ("when it is done").
-      const at = draftAt.current ?? Date.now();
-      draftAt.current = at;
-      const saved = await save({ fields, existing, draft: existing ? undefined : { id: draftId, at } });
+      // The moment of entry is taken now, when "Ruaj" is first pressed. The exam time is the same moment unless a date and
+      // time were chosen by hand.
+      const enteredAt = draftAt.current ?? Date.now();
+      draftAt.current = enteredAt;
+      const examAt = chosenAt ?? enteredAt;
+      const saved = await save({ fields, existing, draft: existing ? undefined : { id: draftId, at: examAt, createdAt: enteredAt } });
       haptic.success();
-      setNotice(existing ? list.updated(saved.fullName) : list.saved(saved.fullName));
+      // The record is saved. Now the stock follows it: a new record takes its film out of the stock, and a record whose film was
+      // changed puts the old one back and takes the new one. This never stops the saving: if it fails, the message says so.
+      const filmChanged = existing !== undefined && existing.filmType !== saved.filmType;
+      const base = existing
+        ? list.updated(saved.fullName)
+        : chosenAt !== null
+          ? list.savedOn(saved.fullName, formatDateTime(chosenAt))
+          : list.saved(saved.fullName);
+      let stock: StockNotice | null = null;
+      let slowSync: Promise<StockNotice | null> | null = null;
+      if (!existing || filmChanged) {
+        const sync = syncRecord(saved, { onlyIfCounted: existing !== undefined });
+        try {
+          // `syncRecord` never fails, so the only way this rejects is the wait running out.
+          stock = await withTimeout(sync, STOCK_WAIT_MS);
+        } catch {
+          // A slow connection: the record is saved, so the page does not keep the person waiting. The stock finishes behind it
+          // and the list message is completed when it does.
+          stock = pendingNotice;
+          slowSync = sync;
+        }
+      }
+      const message = withStockNotice(base, stock);
+      setNotice(message.message, message.tone);
+      if (slowSync) {
+        void slowSync.then((done) => {
+          const finished = withStockNotice(base, done);
+          setNotice(finished.message, finished.tone);
+        });
+      }
       goBack();
     } catch (e) {
       setBanner({ tone: 'error', message: dataErrorMessage(e, 'save') });
@@ -279,9 +326,20 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
     setDeleting(true);
     setDeleteError(null);
     try {
-      await remove(existing.id);
+      // The films go back into the stock first: if that fails the record stays, so the stock and the records never disagree.
+      const stock = await releaseRecord(existing.id);
+      try {
+        await remove(existing.id);
+      } catch (e) {
+        // The record is still there, so it takes its films again. After a timeout nobody knows whether the delete went through
+        // later: the films stay given back, and if the record is still there Stoku offers it to be taken out again.
+        const timedOut = e instanceof Error && e.message === 'timeout';
+        if (stock && !timedOut) void syncRecord(existing);
+        throw e;
+      }
       haptic.success();
-      setNotice(list.deleted(existing.fullName));
+      const message = withStockNotice(list.deleted(existing.fullName), stock);
+      setNotice(message.message, message.tone);
       setConfirming(false);
       onRemoved();
       goBack();
@@ -439,6 +497,8 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
             }}>
             <Card>
               <SectionLabel text={record.examSection} />
+              {/* A saved record keeps its exam time (it is shown under the title); only a new one can be given another. */}
+              {existing ? null : <DateTimeField value={chosenAt} onChange={setChosenAt} disabled={busy} />}
               {slot(
                 'doctor',
                 <ComboField
@@ -478,23 +538,27 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
               )}
               {slot(
                 'filmType',
-                <ComboField
-                  ref={filmTypeRef}
-                  label={record.filmType}
-                  icon="film"
-                  value={filmType}
-                  onChangeText={(text) => {
-                    setFilmType(text);
-                    clearError('filmType');
-                  }}
-                  options={options.filmTypes}
-                  open={openCombo === 'film'}
-                  onOpenChange={setOpen('film')}
-                  onManage={() => setManaging('film')}
-                  onChosen={() => Keyboard.dismiss()}
-                  error={errors.filmType}
-                  onFocusChange={(f) => onFieldFocus('filmType', f)}
-                />,
+                <>
+                  <ComboField
+                    ref={filmTypeRef}
+                    label={record.filmType}
+                    icon="film"
+                    value={filmType}
+                    onChangeText={(text) => {
+                      setFilmType(text);
+                      clearError('filmType');
+                    }}
+                    options={options.filmTypes}
+                    open={openCombo === 'film'}
+                    onOpenChange={setOpen('film')}
+                    onManage={() => setManaging('film')}
+                    onChosen={() => Keyboard.dismiss()}
+                    error={errors.filmType}
+                    onFocusChange={(f) => onFieldFocus('filmType', f)}
+                  />
+                  {/* Which product of the stock the film is taken from. For a new record only; hidden while the list is open or an error shows. */}
+                  {existing || openCombo === 'film' || errors.filmType ? null : <FilmStockHint filmType={filmType} />}
+                </>,
               )}
             </Card>
           </View>

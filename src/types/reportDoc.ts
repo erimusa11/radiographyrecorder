@@ -13,8 +13,6 @@ export interface StatItem {
 export interface BarItem {
   label: string;
   value: number;
-  /** Shown instead of the bare number, for example "12 · 34%". */
-  display?: string;
 }
 
 export interface ColumnItem {

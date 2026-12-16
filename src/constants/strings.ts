@@ -93,6 +93,8 @@ export const strings = {
     doctor: (name: string) => `Mjeku: ${name}`,
     today: 'Sot',
     yesterday: 'Dje',
+    // For a record given an earlier date: it is not at the top of the list, so the message says where it went.
+    savedOn: (name: string, when: string) => `U ruajt: ${name}, më ${when}.`,
     saved: (name: string) => `U ruajt: ${name}.`,
     updated: (name: string) => `U ndryshua: ${name}.`,
     deleted: (name: string) => `U fshi: ${name}.`,
@@ -101,8 +103,11 @@ export const strings = {
   record: {
     newTitle: 'Regjistrim i ri',
     editTitle: 'Ndrysho regjistrimin',
-    newSubtitle: 'Data dhe ora ruhen automatikisht kur shtyp “Ruaj”.',
+    newSubtitle: 'Data dhe ora ruhen automatikisht, ose i zgjedh vetë.',
     doneAt: (when: string) => `Ekzaminuar më ${when}`,
+    when: 'Data dhe ora',
+    whenAuto: 'Automatikisht, kur ruan',
+    whenChoose: 'Zgjidh datën dhe orën',
     back: 'Kthehu',
     patientSection: 'Pacienti',
     examSection: 'Ekzaminimi',
@@ -127,6 +132,25 @@ export const strings = {
     showList: 'Shfaq listën',
     hideList: 'Fshih listën',
     manage: 'Menaxho listën',
+  },
+  /** The sheet where the date and time of a new record are chosen by hand. */
+  whenPicker: {
+    title: 'Data dhe ora e ekzaminimit',
+    close: 'Mbyll',
+    // Monday first, one letter each: Hënë, Martë, Mërkurë, Enjte, Premte, Shtunë, Diel.
+    weekdays: ['H', 'M', 'M', 'E', 'P', 'S', 'D'],
+    previousMonth: 'Muaji i mëparshëm',
+    nextMonth: 'Muaji tjetër',
+    timeSection: 'Ora',
+    hour: 'Ora',
+    minute: 'Minuta',
+    hourLess: 'Një orë më herët',
+    hourMore: 'Një orë më vonë',
+    minuteLess: 'Pesë minuta më herët',
+    minuteMore: 'Pesë minuta më vonë',
+    future: 'Ora nuk mund të jetë në të ardhmen.',
+    apply: 'Vendos',
+    useNow: 'Përdor kohën e tanishme',
   },
   /** The three ways a visit can come about. Chosen on every new record; the reports can be filtered by them. */
   visitTypes: {
@@ -188,6 +212,62 @@ export const strings = {
     nameExists: 'Ky produkt ekziston tashmë.',
     quantityInvalid: 'Shkruaj një sasi nga 0 deri në 100000.',
     minInvalid: 'Shkruaj një numër nga 0 deri në 100000.',
+  },
+  /** The stock follows the records: every film that is used is taken out of the product of that size. */
+  stockLink: {
+    /** One line in the Stoku tab that says how it works. */
+    caption:
+      'Filmat zbriten vetë nga stoku kur ruan një regjistrim. Shkruaj përmasën në emrin e produktit (p.sh. “Filma 13×18”) dhe numëroje në copë.',
+    /** The notes under "Lloji i filmit", while a new record is being written. */
+    willTake: (name: string, count: number, after: number, unit: string) =>
+      `Do të zbritet nga stoku: ${name} (−${count}). ${after > 0 ? `Mbeten ${after}${unit ? ` ${unit}` : ''}.` : 'Pas kësaj ka mbaruar.'}`,
+    notEnough: (name: string, have: number, count: number) =>
+      have === 0
+        ? `“${name}” ka mbaruar në stok. Regjistrimi ruhet, por nuk ka çfarë të zbritet.`
+        : `“${name}” ka vetëm ${have} në stok. Do të zbriten ${have} nga ${count}.`,
+    ambiguous: (names: string) => `Ky film përputhet me disa produkte (${names}). Nuk do të zbritet vetë.`,
+    packed: (name: string, unit: string) => `“${name}” numërohet në ${unit}, jo në copë. Ndërroje njësinë në “copë” që filmat të zbriten vetë.`,
+    none: 'Nuk ka produkt në stok për këtë film, ndaj nuk do të zbritet asgjë.',
+    /** What is added to the message after saving, changing or deleting a record. */
+    notice: {
+      line: (parts: string[]) => `Stoku: ${parts.join('; ')}.`,
+      took: (name: string, count: number, left: number) => `${name} −${count}, ${left === 0 ? 'ka mbaruar' : left === 1 ? 'mbetet 1' : `mbeten ${left}`}`,
+      tookSome: (name: string, count: number, wanted: number) => `${name} −${count} nga ${wanted}, ka mbaruar`,
+      tookNone: (name: string) => `${name} ka mbaruar, nuk u zbrit asgjë`,
+      gaveBack: (name: string, count: number, left: number) => `${name} +${count}, ${left === 1 ? 'mbetet 1' : `mbeten ${left}`}`,
+      ambiguous: 'Stoku: filmi përputhet me disa produkte, nuk u zbrit asgjë.',
+      packed: (name: string) => `Stoku: “${name}” numërohet në kuti, nuk u zbrit asgjë.`,
+      missing: 'Stoku: produkti nuk ekziston më, nuk u zbrit asgjë.',
+      /** A new record: Stoku offers it afterwards, so nothing has to be written down. */
+      failed: 'Stoku nuk u përditësua. Hape Stokun: filmi do të të ofrohet atje për zbritje.',
+      /** A record that was changed: its old film has to be put right by hand. */
+      failedEdit: 'Stoku nuk u përditësua. Rregulloje vetë te Stoku.',
+      denied: 'Stoku nuk u përditësua. Kontakto administratorin.',
+      pending: 'Stoku po përditësohet…',
+    },
+  },
+  /** The one-time job in the Stoku tab: take the films of records saved before this was automatic out of the stock. */
+  catchUp: {
+    cardTitle: 'Regjistrimet e vjetra nuk janë zbritur nga stoku',
+    cardText: (records: number, films: number) =>
+      `${records === 1 ? '1 regjistrim' : `${records} regjistrime`} (${films === 1 ? '1 film' : `${films} filma`}) u bënë pasi i shtove produktet në stok.`,
+    cardButton: 'Shiko dhe zbrit',
+    title: 'Zbrit regjistrimet e vjetra',
+    intro: 'Këto regjistrime u bënë pasi produkti u shtua në stok, por filmat e tyre nuk janë zbritur ende. Kontrollo numrat para se të vazhdosh.',
+    line: (records: number, films: number) => `${records === 1 ? '1 regjistrim' : `${records} regjistrime`}  ·  −${films}`,
+    /** Which records are counted for a product: the ones entered from the day it was added. */
+    since: (date: string) => `Regjistrimet e bëra që nga ${date}.`,
+    change: (before: number, after: number) => `${before} → ${after}`,
+    short: (n: number) => `${n === 1 ? 'Mungon 1' : `Mungojnë ${n}`}: sasia nuk zbret nën 0.`,
+    apply: 'Zbrit nga stoku',
+    applying: (done: number, total: number) => `Duke zbritur… ${done} nga ${total}`,
+    decline: 'Mos i zbrit',
+    declineHint: 'Stoku mbetet siç është dhe këto regjistrime nuk pyeten më.',
+    declining: 'Duke ruajtur…',
+    close: 'Mbyll',
+    done: (films: number) => (films === 1 ? 'U zbrit 1 film nga stoku.' : `U zbritën ${films} filma nga stoku.`),
+    partial: (done: number, total: number) => `U zbritën ${done} nga ${total} regjistrime. Provo përsëri për pjesën tjetër.`,
+    declined: 'Në rregull: këto regjistrime nuk do të zbriten.',
   },
   buy: {
     addLabel: 'Shto produkt për t’u blerë',
@@ -353,7 +433,6 @@ export const strings = {
         day: 'Dita',
         month: 'Muaji',
         count: 'Numri',
-        share: 'Pjesa',
         product: 'Produkti',
         quantity: 'Sasia',
         unit: 'Njësia',

@@ -94,9 +94,7 @@ function barsHtml(block: Extract<ReportBlock, { kind: 'bars' }>): string {
   const rows = block.rows
     .map((row) => {
       const width = row.value > 0 ? Math.max(2, Math.round((row.value / max) * 100)) : 0;
-      return `<div class="bar"><div class="n">${escapeHtml(row.label)}</div><div class="t"><div class="f" style="width:${width}%"></div></div><div class="c">${escapeHtml(
-        row.display ?? String(row.value),
-      )}</div></div>`;
+      return `<div class="bar"><div class="n">${escapeHtml(row.label)}</div><div class="t"><div class="f" style="width:${width}%"></div></div><div class="c">${row.value}</div></div>`;
     })
     .join('');
   return `<div class="block">${headingHtml(block.title, block.subtitle)}${rows}</div>`;

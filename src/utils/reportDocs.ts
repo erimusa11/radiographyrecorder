@@ -89,12 +89,6 @@ function decimal(n: number): string {
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(1).replace('.', ',');
 }
 
-function percent(part: number, total: number): string {
-  if (total <= 0 || part <= 0) return '0%';
-  const value = Math.round((part / total) * 100);
-  return value === 0 ? '<1%' : `${value}%`;
-}
-
 interface Count {
   key: string;
   label: string;
@@ -130,8 +124,8 @@ function countBy<T>(items: readonly T[], keyOf: (item: T) => string, labelOf: (i
 
 const biggestFirst = (a: Count, b: Count) => b.count - a.count || a.label.localeCompare(b.label);
 
-const toBars = (counts: readonly Count[], total: number): BarItem[] =>
-  counts.map((c) => ({ label: c.label, value: c.count, display: `${c.count}  ·  ${percent(c.count, total)}` }));
+const toBars = (counts: readonly Count[]): BarItem[] =>
+  counts.map((c) => ({ label: c.label, value: c.count }));
 
 const bars = (title: string, rows: BarItem[]): ReportBlock => ({ kind: 'bars', title, rows });
 
@@ -190,7 +184,7 @@ export function buildOverviewDoc(records: readonly PatientRecord[], period: Peri
   const hourRows: BarItem[] = [];
   for (let hour = firstHour; hour <= lastHour; hour += 1) {
     const count = hours.get(hour) ?? 0;
-    hourRows.push({ label: `${pad(hour)}:00 – ${pad((hour + 1) % 24)}:00`, value: count, display: `${count}  ·  ${percent(count, total)}` });
+    hourRows.push({ label: `${pad(hour)}:00 – ${pad((hour + 1) % 24)}:00`, value: count });
   }
 
   return {
@@ -212,7 +206,7 @@ export function buildOverviewDoc(records: readonly PatientRecord[], period: Peri
       chart,
       bars(
         text.sections.byWeekday,
-        text.weekdays.map((name, i) => ({ label: name, value: weekdays[i], display: `${weekdays[i]}  ·  ${percent(weekdays[i], total)}` })),
+        text.weekdays.map((name, i) => ({ label: name, value: weekdays[i] })),
       ),
       bars(text.sections.byHour, hourRows),
     ],
@@ -245,10 +239,10 @@ export function buildExamsDoc(records: readonly PatientRecord[], period: Period)
   const comboRows: TableRow[] = [...combos.values()]
     .sort((a, b) => b.count - a.count || a.exam.localeCompare(b.exam) || a.film.localeCompare(b.film))
     .map((combo) => ({
-      cells: [combo.exam, combo.film, String(combo.count), percent(combo.count, total)],
+      cells: [combo.exam, combo.film, String(combo.count)],
       lead: String(combo.count),
       title: combo.exam,
-      meta: `${combo.film}  ·  ${percent(combo.count, total)}`,
+      meta: combo.film,
     }));
 
   return {
@@ -266,8 +260,8 @@ export function buildExamsDoc(records: readonly PatientRecord[], period: Period)
           { label: text.stats.filmTypes, value: String(films.length) },
         ],
       },
-      bars(text.sections.examTypes, toBars(exams, total)),
-      bars(text.sections.filmsUsed, toBars(films, total)),
+      bars(text.sections.examTypes, toBars(exams)),
+      bars(text.sections.filmsUsed, toBars(films)),
       {
         kind: 'table',
         title: text.sections.combos,
@@ -275,10 +269,9 @@ export function buildExamsDoc(records: readonly PatientRecord[], period: Period)
           { label: text.columns.exam, weight: 4 },
           { label: text.columns.film, weight: 4 },
           { label: text.columns.count, align: 'right', weight: 1.4 },
-          { label: text.columns.share, align: 'right', weight: 1.4 },
         ],
         rows: comboRows,
-        foot: [text.total, '', String(total), '100%'],
+        foot: [text.total, '', String(total)],
       },
     ],
   };
@@ -340,9 +333,9 @@ export function buildPatientsDoc(records: readonly PatientRecord[], period: Peri
       },
       bars(
         text.sections.byAge,
-        text.ageGroups.map((name, i) => ({ label: name, value: groups[i], display: `${groups[i]}  ·  ${percent(groups[i], total)}` })),
+        text.ageGroups.map((name, i) => ({ label: name, value: groups[i] })),
       ),
-      bars(text.sections.byResidence, toBars(placeRows, total)),
+      bars(text.sections.byResidence, toBars(placeRows)),
     ],
   };
 }
@@ -409,12 +402,12 @@ export function buildCategoriesDoc(records: readonly PatientRecord[], period: Pe
         kind: 'stats',
         items: [
           { label: text.stats.exams, value: String(total) },
-          ...VISIT_TYPES.map((type, i) => ({ label: visitName(type), value: String(totals[i]), sub: percent(totals[i], total) })),
+          ...VISIT_TYPES.map((type, i) => ({ label: visitName(type), value: String(totals[i]) })),
         ],
       },
       bars(
         text.sections.byCategory,
-        names.slice(0, shown).map((name, i) => ({ label: name, value: totals[i], display: `${totals[i]}  ·  ${percent(totals[i], total)}` })),
+        names.slice(0, shown).map((name, i) => ({ label: name, value: totals[i] })),
       ),
       {
         kind: 'table',
@@ -505,8 +498,8 @@ export function buildRegisterDoc(records: readonly PatientRecord[], day: number)
         ],
         rows,
       },
-      bars(text.sections.examTypes, toBars(exams, total)),
-      bars(text.sections.filmsUsed, toBars(films, total)),
+      bars(text.sections.examTypes, toBars(exams)),
+      bars(text.sections.filmsUsed, toBars(films)),
     ],
   };
 }
@@ -607,7 +600,7 @@ export function buildDoctorsDoc(report: Report, period: Period): ReportDoc {
     },
     bars(
       text.sections.doctors,
-      doctors.map((d) => ({ label: nameOf(d), value: countOf(d, scope), display: `${countOf(d, scope)}  ·  ${percent(countOf(d, scope), total)}` })),
+      doctors.map((d) => ({ label: nameOf(d), value: countOf(d, scope) })),
     ),
   ];
 
@@ -617,7 +610,7 @@ export function buildDoctorsDoc(report: Report, period: Period): ReportDoc {
     blocks.push({
       kind: 'table',
       title: nameOf(doctor),
-      subtitle: `${count} ${reports.referrals}  ·  ${percent(count, total)}`,
+      subtitle: `${count} ${reports.referrals}`,
       columns: [
         { label: text.columns.exam, weight: 4 },
         { label: text.columns.film, weight: 4 },
@@ -631,7 +624,7 @@ export function buildDoctorsDoc(report: Report, period: Period): ReportDoc {
   const asBars = (items: readonly Tally[]): BarItem[] =>
     sortByScope(items, scope)
       .filter((item) => countOf(item, scope) > 0)
-      .map((item) => ({ label: item.label, value: countOf(item, scope), display: `${countOf(item, scope)}  ·  ${percent(countOf(item, scope), total)}` }));
+      .map((item) => ({ label: item.label, value: countOf(item, scope) }));
   blocks.push(bars(`${text.sections.allDoctors}: ${reports.exams.toLowerCase()}`, asBars(report.exams)));
   blocks.push(bars(`${text.sections.allDoctors}: ${reports.films.toLowerCase()}`, asBars(report.films)));
 

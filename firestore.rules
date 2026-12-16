@@ -2,7 +2,7 @@ rules_version = '2';
 
 // Paste this into Firebase console > Firestore Database > Rules, then press Publish.
 //
-// Everything is closed except the places the app uses (records, stock, shopping list, saved lists), and only for STAFF:
+// Everything is closed except the places the app uses (records, stock, stock movements, shopping list, saved lists), and only for STAFF:
 // a person who is signed in AND has a document in the `staff` collection whose ID is their user ID (UID).
 // Being signed in is not enough on its own, so a stranger who somehow gets an account still sees nothing.
 //
@@ -105,6 +105,35 @@ service cloud.firestore {
       // The creation time and the creator never change.
       allow update: if isStaff()
         && validStockItem(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.updatedBy == request.auth.uid;
+      allow delete: if isStaff();
+    }
+
+    // What the stock gave to one record: the product the films came from (`itemId`; empty when the record was settled without
+    // taking anything) and how many sheets were really taken. One document per record, under the record's own id.
+    // It is what lets a change or a delete of the record put exactly those sheets back.
+    function validMove(data) {
+      return data.keys().hasOnly(['itemId', 'quantity', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
+        && data.keys().hasAll(['itemId', 'quantity', 'createdAt', 'updatedAt', 'createdBy', 'updatedBy'])
+        && text(data.itemId, 64)
+        && data.quantity is int && data.quantity >= 0 && data.quantity <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /stockMoves/{recordId} {
+      allow read: if isStaff();
+      allow create: if isStaff()
+        && validId(recordId)
+        && validMove(request.resource.data)
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.updatedBy == request.auth.uid;
+      // The creation time and the creator never change. This is also what stops two phones from writing the same entry twice:
+      // the second write finds the entry already there, counts as a change of it, and is refused.
+      allow update: if isStaff()
+        && validMove(request.resource.data)
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.updatedBy == request.auth.uid;

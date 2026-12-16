@@ -1,5 +1,6 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { BannerTone } from '@/components/ui/Banner';
 import { DEFAULT_EXAM_TYPES, DEFAULT_FILM_TYPES } from '@/constants/defaults';
 import { useAuth } from '@/context/AuthContext';
 import * as store from '@/lib/records';
@@ -13,8 +14,11 @@ export interface SaveInput {
   fields: RecordFields;
   /** Present when an existing record is being changed. */
   existing?: PatientRecord;
-  /** For a new record: the id and the time chosen when the form was first saved (kept on retries). */
-  draft?: { id: string; at: number };
+  /**
+   * For a new record: its id, when the exam was done (`at`, chosen by hand or the moment of saving) and when it is entered
+   * (`createdAt`, the moment "Ruaj" was first pressed, kept on retries). `createdAt` defaults to `at`.
+   */
+  draft?: { id: string; at: number; createdAt?: number };
 }
 
 interface RecordsContextValue {
@@ -24,8 +28,9 @@ interface RecordsContextValue {
   status: Status;
   error: string | null;
   /** A short message about what just happened (saved, changed, deleted); the list shows it for a few seconds. */
-  notice: string | null;
-  setNotice: (message: string | null) => void;
+  notice: { message: string; tone: BannerTone } | null;
+  /** Red (`error`) when something needs a person, for example the stock ran out; it stays a little longer. */
+  setNotice: (message: string | null, tone?: BannerTone) => void;
   refresh: () => void;
   getRecord: (id: string) => PatientRecord | undefined;
   save: (input: SaveInput) => Promise<PatientRecord>;
@@ -49,7 +54,7 @@ export function RecordsProvider({ children }: { children: ReactNode }) {
   const [options, setOptions] = useState<RecordOptions>(starterOptions);
   const [status, setStatus] = useState<Status>('loading');
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNoticeState] = useState<{ message: string; tone: BannerTone } | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   // The latest lists, readable inside handlers without waiting for a re-render.
   const optionsRef = useRef<RecordOptions>(options);
@@ -95,6 +100,7 @@ export function RecordsProvider({ children }: { children: ReactNode }) {
   }, [user, reloadKey, commitOptions]);
 
   const refresh = useCallback(() => setReloadKey((key) => key + 1), []);
+  const setNotice = useCallback((message: string | null, tone: BannerTone = 'info') => setNoticeState(message ? { message, tone } : null), []);
 
   const getRecord = useCallback((id: string) => records.find((r) => r.id === id), [records]);
 
@@ -122,7 +128,8 @@ export function RecordsProvider({ children }: { children: ReactNode }) {
         await store.updateRecord(user, existing.id, fields);
       } else {
         if (!draft) throw new Error('missing-draft');
-        record = { id: draft.id, ...fields, examAt: draft.at, createdAt: draft.at, updatedAt: draft.at };
+        const created = draft.createdAt ?? draft.at;
+        record = { id: draft.id, ...fields, examAt: draft.at, createdAt: created, updatedAt: created };
         await store.createRecord(user, record);
       }
       setRecords((previous) => store.sortRecords([record, ...previous.filter((r) => r.id !== record.id)]));
@@ -165,7 +172,7 @@ export function RecordsProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<RecordsContextValue>(
     () => ({ records, options, status, error, notice, setNotice, refresh, getRecord, save, remove, updateOptions, loadRange }),
-    [records, options, status, error, notice, refresh, getRecord, save, remove, updateOptions, loadRange],
+    [records, options, status, error, notice, setNotice, refresh, getRecord, save, remove, updateOptions, loadRange],
   );
 
   return <RecordsContext.Provider value={value}>{children}</RecordsContext.Provider>;

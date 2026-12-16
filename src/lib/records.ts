@@ -27,6 +27,7 @@ const OPTIONS_DOC = 'options';
 /** The list screen loads the newest records only. The reports load a whole year, so they have a much higher limit. */
 const LIST_LIMIT = 500;
 const REPORT_LIMIT = 10_000;
+const CATCH_UP_LIMIT = 2000;
 
 // Where the development demo account keeps its data (on this device only, see storage.ts).
 const LOCAL_RECORDS = 'rr.demo.records.v1';
@@ -89,6 +90,24 @@ export async function listRecordsBetween(user: AppUser, startMs: number, endMs: 
     READ_TIMEOUT_MS * 2,
   );
   return snapshot.docs.map((d) => fromDoc(d.id, d.data()));
+}
+
+/**
+ * The records entered at or after `since`, the oldest first: the old records whose films may still have to be taken out of the
+ * stock. By the time of entry, not the exam time, because a record can be given an earlier exam date.
+ * At most `CATCH_UP_LIMIT` are read, and they are the newest ones: if there were ever more, the oldest are the ones left out,
+ * never a recent record whose stock update failed.
+ */
+export async function listRecordsEnteredSince(user: AppUser, since: number): Promise<PatientRecord[]> {
+  if (isLocal(user)) {
+    const all = await readLocal<PatientRecord[]>(LOCAL_RECORDS, []);
+    return all.filter((r) => r.createdAt >= since).sort((a, b) => a.createdAt - b.createdAt);
+  }
+  const snapshot = await withTimeout(
+    getDocs(query(collection(firestore(), RECORDS), where('createdAt', '>=', Timestamp.fromMillis(since)), orderBy('createdAt', 'desc'), limit(CATCH_UP_LIMIT))),
+    READ_TIMEOUT_MS * 2,
+  );
+  return snapshot.docs.map((d) => fromDoc(d.id, d.data())).reverse();
 }
 
 /**

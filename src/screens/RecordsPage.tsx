@@ -105,10 +105,10 @@ export function RecordsPage() {
     setVisible(PAGE_SIZE);
   }
 
-  // The "saved / changed / deleted" message disappears by itself.
+  // The "saved / changed / deleted" message disappears by itself; a red one (the stock ran out, say) stays longer.
   useEffect(() => {
     if (!notice) return;
-    const timer = setTimeout(() => setNotice(null), 4500);
+    const timer = setTimeout(() => setNotice(null), notice.tone === 'error' ? 9000 : 4500);
     return () => clearTimeout(timer);
   }, [notice, setNotice]);
 
@@ -173,7 +173,7 @@ export function RecordsPage() {
           </Pressable>
         </View>
 
-        {notice ? <Banner tone="info" message={notice} /> : null}
+        {notice ? <Banner tone={notice.tone} message={notice.message} /> : null}
 
         <GlowField
           label={list.searchLabel}
