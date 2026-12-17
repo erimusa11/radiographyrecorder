@@ -42,19 +42,6 @@ h1 { margin: 0; font-size: 19pt; line-height: 1.15; color: #11181c; }
 .block { margin-top: 16px; }
 h2 { margin: 0 0 2px; font-size: 11.5pt; color: #0b7285; break-after: avoid; page-break-after: avoid; }
 .sub { margin: 0 0 6px; font-size: 8.5pt; color: #5b6a73; break-after: avoid; page-break-after: avoid; }
-.bar { display: flex; align-items: center; gap: 10px; margin: 4px 0; break-inside: avoid; page-break-inside: avoid; }
-.bar .n { flex: 0 0 38%; max-width: 38%; overflow-wrap: anywhere; }
-.bar .t { flex: 1; height: 8px; border-radius: 4px; background: #e6edf1; overflow: hidden; }
-.bar .f { height: 100%; border-radius: 4px; background: linear-gradient(90deg, ${AQUA}, ${AZURE}); }
-.bar .c { flex: 0 0 74px; text-align: right; font-weight: 700; white-space: nowrap; }
-.cols { display: flex; align-items: flex-end; gap: 3px; padding: 0 2px; border-bottom: 1px solid #b9c8d0; break-inside: avoid; page-break-inside: avoid; }
-.col { flex: 1; min-width: 0; text-align: center; }
-.col .w { height: 92px; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; }
-.col .v { font-size: 6.5pt; color: #4a5a63; line-height: 1.2; }
-.col .b { width: 100%; max-width: 20px; min-height: 1px; border-radius: 3px 3px 0 0; background: linear-gradient(180deg, ${AQUA}, ${AZURE}); }
-.col.hi .b { background: #0b7285; }
-.labels { display: flex; gap: 3px; padding: 2px 2px 0; }
-.labels div { flex: 1; min-width: 0; text-align: center; font-size: 6.8pt; color: #4a5a63; white-space: nowrap; overflow: visible; }
 table { width: 100%; border-collapse: collapse; font-size: 9pt; table-layout: fixed; }
 thead { display: table-header-group; }
 th { padding: 5px 7px; text-align: left; font-size: 7.5pt; letter-spacing: 0.06em; text-transform: uppercase; color: #3f5560; background: #eaf4f7; border-bottom: 1.5px solid ${AQUA}; }
@@ -64,6 +51,11 @@ tbody tr:nth-child(even) td { background: #fafcfd; }
 tbody tr.warning td { background: #fff6e0; }
 tbody tr.danger td { background: #fde8e8; }
 tbody tr.total td { font-weight: 700; border-top: 1.5px solid ${AQUA}; border-bottom: 0; background: #f6fafb; }
+td.r { font-variant-numeric: tabular-nums; }
+.list td.r { font-weight: 700; white-space: nowrap; }
+.grid .sep { border-left: 1px solid #d5e1e7; }
+.grid tbody tr:nth-child(even) td { background: none; }
+td.hi { font-weight: 700; color: #0b7285; }
 .r { text-align: right; }
 .c { text-align: center; }
 .foot { margin-top: 22px; padding-top: 8px; border-top: 1px solid #d5e1e7; font-size: 7.5pt; color: #6b7a83; text-align: center; letter-spacing: 0.04em; }
@@ -89,27 +81,36 @@ function headingHtml(title: string, subtitle?: string): string {
   return `<h2>${escapeHtml(title)}</h2>${subtitle ? `<p class="sub">${escapeHtml(subtitle)}</p>` : ''}`;
 }
 
+/** A ranking printed as plain numbers: the name on the left, how many on the right. No bars. */
 function barsHtml(block: Extract<ReportBlock, { kind: 'bars' }>): string {
-  const max = Math.max(1, ...block.rows.map((row) => row.value));
-  const rows = block.rows
-    .map((row) => {
-      const width = row.value > 0 ? Math.max(2, Math.round((row.value / max) * 100)) : 0;
-      return `<div class="bar"><div class="n">${escapeHtml(row.label)}</div><div class="t"><div class="f" style="width:${width}%"></div></div><div class="c">${row.value}</div></div>`;
-    })
-    .join('');
-  return `<div class="block">${headingHtml(block.title, block.subtitle)}${rows}</div>`;
+  const rows = block.rows.map((row) => `<tr><td>${escapeHtml(row.label)}</td><td class="r">${row.value}</td></tr>`).join('');
+  return `<div class="block">${headingHtml(block.title, block.subtitle)}<table class="list"><colgroup><col style="width:82%"><col style="width:18%"></colgroup><tbody>${rows}</tbody></table></div>`;
 }
 
+/** A column chart printed as a table: the days (or months) with their numbers. A long list is split into side-by-side parts so it stays short. */
 function columnsHtml(block: Extract<ReportBlock, { kind: 'columns' }>): string {
-  const max = Math.max(1, ...block.items.map((item) => item.value));
-  const bars = block.items
-    .map((item) => {
-      const height = item.value > 0 ? Math.max(3, Math.round((item.value / max) * 62)) : 0;
-      return `<div class="col${item.highlight ? ' hi' : ''}"><div class="w"><div class="v">${item.value > 0 ? item.value : ''}</div><div class="b" style="height:${height}px"></div></div></div>`;
-    })
-    .join('');
-  const labels = block.items.map((item) => `<div>${item.showLabel ? escapeHtml(item.label) : '&nbsp;'}</div>`).join('');
-  return `<div class="block" style="break-inside: avoid; page-break-inside: avoid">${headingHtml(block.title, block.subtitle)}<div class="cols">${bars}</div><div class="labels">${labels}</div></div>`;
+  const { items, heads } = block;
+  const parts = items.length > 12 ? 3 : 1;
+  const perPart = Math.ceil(items.length / parts);
+  const width = (50 / parts).toFixed(2);
+  const cols = Array.from({ length: parts }, () => `<col style="width:${width}%"><col style="width:${width}%">`).join('');
+  const head = Array.from(
+    { length: parts },
+    (_, part) => `<th${part > 0 ? ' class="sep"' : ''}>${escapeHtml(heads[0])}</th><th class="r">${escapeHtml(heads[1])}</th>`,
+  ).join('');
+  const rows: string[] = [];
+  for (let line = 0; line < perPart; line += 1) {
+    const cells = Array.from({ length: parts }, (_, part) => {
+      const item = items[part * perPart + line];
+      const tone = item?.highlight ? ' hi' : '';
+      const sep = part > 0 ? ' sep' : '';
+      return item
+        ? `<td class="${sep}${tone}">${escapeHtml(item.label)}</td><td class="r${tone}">${item.value}</td>`
+        : `<td class="${sep}"></td><td></td>`;
+    });
+    rows.push(`<tr>${cells.join('')}</tr>`);
+  }
+  return `<div class="block">${headingHtml(block.title, block.subtitle)}<table class="grid"><colgroup>${cols}</colgroup><thead><tr>${head}</tr></thead><tbody>${rows.join('')}</tbody></table></div>`;
 }
 
 function tableHtml(block: Extract<ReportBlock, { kind: 'table' }>): string {

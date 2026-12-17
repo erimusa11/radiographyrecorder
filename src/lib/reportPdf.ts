@@ -1,6 +1,7 @@
 import { Directory, File, Paths } from 'expo-file-system';
 import * as Print from 'expo-print';
 import * as Sharing from 'expo-sharing';
+import { Platform } from 'react-native';
 
 import { strings } from '@/constants/strings';
 import type { ReportDoc } from '@/types/reportDoc';
@@ -41,10 +42,21 @@ export async function downloadReportPdf(doc: ReportDoc): Promise<void> {
   await Sharing.shareAsync(file, { mimeType: 'application/pdf', UTI: 'com.adobe.pdf', dialogTitle: strings.reports.pdf.shareTitle });
 }
 
-/** Opens the phone's print window (it can also "Save as PDF"). */
+/**
+ * Opens the phone's print window (it can also "Save as PDF").
+ * Android's print window chooses the paper itself (Letter on many phones) and lays an HTML page out again on it, so the
+ * report would stop being A4. There the finished A4 file is printed instead: its pages stay A4, and "Save as PDF" in
+ * that window keeps the report's name. iOS honours the A4 size given here.
+ */
 export async function printReport(doc: ReportDoc): Promise<void> {
   try {
-    await Print.printAsync({ html: renderReportHtml(doc, Date.now()), ...PAGE, margins: MARGINS });
+    const html = renderReportHtml(doc, Date.now());
+    if (Platform.OS === 'android') {
+      const { uri } = await Print.printToFileAsync({ html, ...PAGE });
+      await Print.printAsync({ uri: await nameTheFile(uri, doc.fileName) });
+    } else {
+      await Print.printAsync({ html, ...PAGE, margins: MARGINS });
+    }
   } catch (e) {
     // iOS rejects when the person closes the print window without printing. That is a choice, not a failure.
     if (/did not complete|cancel/i.test(String((e as { message?: string })?.message ?? e))) return;

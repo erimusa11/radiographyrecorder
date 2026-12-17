@@ -1,6 +1,6 @@
 /**
- * A report written down as plain data: the screen draws it as cards and bars, the PDF as a printed page.
- * Both read the same document, so what is on the phone is always what is in the file.
+ * A report written down as plain data: the screen draws it as cards and bars, the PDF as a printed page of plain tables
+ * (no bars or charts). Both read the same document, so the numbers on the phone are always the numbers in the file.
  */
 export type ReportKind = 'doctors' | 'overview' | 'exams' | 'patients' | 'categories' | 'register' | 'stock';
 
@@ -43,7 +43,8 @@ export interface TableRow {
 export type ReportBlock =
   | { kind: 'stats'; items: StatItem[] }
   | { kind: 'bars'; title: string; subtitle?: string; rows: BarItem[] }
-  | { kind: 'columns'; title: string; subtitle?: string; items: ColumnItem[] }
+  /** `heads` are the two column names the PDF prints it under ("Dita", "Numri"): it is a plain table there, never a chart. */
+  | { kind: 'columns'; title: string; subtitle?: string; items: ColumnItem[]; heads: [string, string] }
   | { kind: 'table'; title: string; subtitle?: string; columns: TableColumn[]; rows: TableRow[]; foot?: string[] };
 
 export interface ReportDoc {

@@ -376,10 +376,37 @@ check('HTML: every kind of report renders every kind of block', () => {
     const html = renderReportHtml(doc, 0);
     assert.ok(html.includes('</html>'));
     for (const block of doc.blocks) {
-      const marker = { stats: 'class="stats"', bars: 'class="bar"', columns: 'class="cols"', table: '<table>' }[block.kind];
+      // The PDF has no charts: a ranking and a column chart are both printed as plain tables of numbers.
+      const marker = { stats: 'class="stats"', bars: '<table class="list">', columns: '<table class="grid">', table: '<table>' }[block.kind];
       assert.ok(html.includes(marker), `${doc.kind}: ${block.kind}`);
     }
   }
+});
+
+check('HTML: no bars and no charts anywhere in a PDF, and the page is A4', () => {
+  const docs = [
+    buildOverviewDoc(records, NOV),
+    buildOverviewDoc(records, YEAR),
+    buildExamsDoc(records, YEAR),
+    buildPatientsDoc(records, NOV),
+    buildCategoriesDoc(catRecords, NOV),
+    buildDoctorsDoc(buildReport(records, 2026, 10), YEAR),
+    buildRegisterDoc(records, startOfDay(at(2026, 11, 3))),
+    buildStockDoc([], [], at(2026, 12, 15)),
+  ];
+  for (const doc of docs) {
+    const html = renderReportHtml(doc, 0);
+    assert.ok(!/class="(bar|cols|col|labels|t|f|w|b)\b/.test(html), `${doc.kind}: no bar or chart markup`);
+    assert.ok(!/linear-gradient\(180deg|\.bar|\.cols/.test(html), `${doc.kind}: no bar or chart styling`);
+    assert.ok(html.includes('@page { size: A4;'), `${doc.kind}: A4`);
+  }
+  // Every number of the overview's columns is still printed, as a table of day (or month) and count.
+  const days = renderReportHtml(buildOverviewDoc(records, NOV), 0);
+  assert.ok(days.includes('<th>Dita</th><th class="r">Numri</th>'));
+  assert.equal(days.split('<table class="grid">')[1].split('</table>')[0].split('<tr>').length - 1, 1 + 10, 'a head row and ten lines for 30 days in three parts');
+  const months = renderReportHtml(buildOverviewDoc(records, YEAR), 0);
+  assert.ok(months.includes('<th>Muaji</th><th class="r">Numri</th>'));
+  assert.ok(months.includes('<td class=" hi">Nën</td><td class="r hi">'), 'the chosen month is marked');
 });
 
 check('HTML: a table total is its last row, never a footer a printer would repeat on every page', () => {

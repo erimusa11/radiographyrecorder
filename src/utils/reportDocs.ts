@@ -173,10 +173,10 @@ export function buildOverviewDoc(records: readonly PatientRecord[], period: Peri
       value: dayOfMonth[i + 1],
       showLabel: i === 0 || (i + 1) % 5 === 0,
     }));
-    chart = { kind: 'columns', title: text.sections.byDay, subtitle: label, items };
+    chart = { kind: 'columns', title: text.sections.byDay, subtitle: label, items, heads: [text.columns.day, text.columns.count] };
   } else {
     const items: ColumnItem[] = SHORT_MONTH_NAMES.map((name, i) => ({ label: name, value: monthly[i], showLabel: true, highlight: i === period.month }));
-    chart = { kind: 'columns', title: text.sections.byMonth, subtitle: label, items };
+    chart = { kind: 'columns', title: text.sections.byMonth, subtitle: label, items, heads: [text.columns.month, text.columns.count] };
   }
 
   const firstHour = Math.min(...hours.keys());
