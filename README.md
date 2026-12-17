@@ -204,6 +204,27 @@ The build runs `npm ci`, `npx expo prebuild --platform ios` (the `ios/` folder i
 and `xcodebuild` with signing switched off. The six public `EXPO_PUBLIC_FIREBASE_*` values are read from `eas.json`, so
 Codemagic needs no secrets. It has not been run on a real iPhone yet: the first Codemagic run may need a small fix.
 
+## Web version (GitHub Pages, no server)
+
+The same app runs in a browser, as a static site on GitHub Pages: **https://erimusa11.github.io/radiographyrecorder/**
+(on an iPhone: Share > Add to Home Screen). It signs in with the same staff accounts and reads the same Firebase data.
+There is no fingerprint lock on the web, and "Shkarko PDF" opens the browser's print window (choose Save as PDF; the page is A4).
+
+The site is the `gh-pages` branch, which holds only the exported files. `experiments.baseUrl` in `app.json` is `/radiographyrecorder`
+because a project site lives under that sub-path (it only affects the web export). To publish a new version:
+
+```bash
+npx expo export --platform web --output-dir dist
+cp dist/index.html dist/404.html          # a refresh on any page still opens the app
+touch dist/.nojekyll                      # GitHub must not skip the _expo folder
+git -C dist init -b gh-pages && git -C dist add -A && git -C dist commit -m "Update the web app"
+git -C dist push -f https://github.com/erimusa11/radiographyrecorder.git gh-pages
+```
+
+One-time setup: in the Firebase console add `erimusa11.github.io` under Authentication > Settings > **Authorized domains**.
+The site is public but shows only a sign-in page; every read and write still needs a signed-in staff account (see Security).
+Never export with `--dev`: that keeps the development demo login inside the files.
+
 ## Before real use (Firebase console)
 
 1. **Authentication > Get started**, then enable **Email/Password** and add your users (Authentication > Users).
