@@ -14,6 +14,7 @@ import {
 } from 'react-native';
 
 import { DateTimeField } from '@/components/record/DateTimeField';
+import { FilmAmountField } from '@/components/record/FilmAmountField';
 import { FilmStockHint } from '@/components/record/FilmStockHint';
 import { AppText } from '@/components/ui/AppText';
 import { Banner, type BannerTone } from '@/components/ui/Banner';
@@ -35,6 +36,7 @@ import { colors, MIN_TARGET, space } from '@/theme';
 import type { PatientRecord, RecordFields, VisitType } from '@/types/record';
 import { dataErrorMessage } from '@/utils/dataErrors';
 import { formatDateTime } from '@/utils/dates';
+import { combineFilm, MAX_FILM_AMOUNT, splitFilmAmount, withFilmAmount } from '@/utils/filmStock';
 import { haptic } from '@/utils/haptics';
 import { pendingNotice, type StockNotice, withStockNotice } from '@/utils/stockNotice';
 import { canonicalValue, cleanText, makeId } from '@/utils/text';
@@ -46,7 +48,7 @@ const { record, validation, list, confirm } = strings;
 /** After saving, the page waits this long for the stock to be updated; on a slow connection it goes back to the list without it. */
 const STOCK_WAIT_MS = 8000;
 
-type FieldKey = 'fullName' | 'idNumber' | 'residence' | 'age' | 'doctor' | 'examType' | 'filmType' | 'visitType';
+type FieldKey = 'fullName' | 'idNumber' | 'residence' | 'age' | 'doctor' | 'examType' | 'filmType' | 'filmAmount' | 'visitType';
 /** The fields that are typed into (the category is chosen from a short list instead, so it has no input to focus). */
 type InputKey = Exclude<FieldKey, 'visitType'>;
 type FieldErrors = Partial<Record<FieldKey, string>>;
@@ -63,9 +65,10 @@ const SECTION_OF: Record<FieldKey, Section> = {
   doctor: 'exam',
   examType: 'exam',
   filmType: 'exam',
+  filmAmount: 'exam',
   visitType: 'visit',
 };
-const FIELD_ORDER: FieldKey[] = ['fullName', 'idNumber', 'residence', 'age', 'doctor', 'examType', 'filmType', 'visitType'];
+const FIELD_ORDER: FieldKey[] = ['fullName', 'idNumber', 'residence', 'age', 'doctor', 'examType', 'filmType', 'filmAmount', 'visitType'];
 
 /** The page for a record: new when there is no `id`, otherwise changing (or deleting) that record. */
 export default function RecordScreen() {
@@ -153,7 +156,10 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
   const [age, setAge] = useState(existing ? String(existing.age) : '');
   const [doctor, setDoctor] = useState(existing?.referringDoctor ?? '');
   const [examType, setExamType] = useState(existing?.examType ?? '');
-  const [filmType, setFilmType] = useState(existing?.filmType ?? '');
+  // A saved film type holds the number of sheets in front ("2× 18 × 24 cm"). The form shows them apart: the film, and the amount.
+  const [savedFilm] = useState(() => splitFilmAmount(existing?.filmType ?? ''));
+  const [filmType, setFilmType] = useState(savedFilm.film);
+  const [filmAmount, setFilmAmount] = useState(String(savedFilm.amount));
   const [visitType, setVisitType] = useState<VisitType | null>(existing ? (visitOf(existing) ?? null) : null);
   // Every new record needs its category. A record saved before the category existed can still be corrected without it.
   const visitOptional = existing !== undefined && visitOf(existing) === undefined;
@@ -185,6 +191,7 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
   const doctorRef = useRef<TextInputInstance>(null);
   const examTypeRef = useRef<TextInputInstance>(null);
   const filmTypeRef = useRef<TextInputInstance>(null);
+  const filmAmountRef = useRef<TextInputInstance>(null);
   const refs: Record<InputKey, typeof fullNameRef> = {
     fullName: fullNameRef,
     idNumber: idNumberRef,
@@ -193,6 +200,7 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
     doctor: doctorRef,
     examType: examTypeRef,
     filmType: filmTypeRef,
+    filmAmount: filmAmountRef,
   };
 
   function scrollToField(key: FieldKey) {
@@ -238,8 +246,12 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
 
     const exam = canonicalValue(examType, options.examTypes);
     if (!exam) next.examType = validation.examRequired;
-    const film = canonicalValue(filmType, options.filmTypes);
+    // A "2×" typed in front of the film (an old saved choice such as "2x [18 × 24] cm") counts together with the amount field.
+    const typedFilm = splitFilmAmount(filmType);
+    const film = canonicalValue(typedFilm.film, options.filmTypes);
     if (!film) next.filmType = validation.filmRequired;
+    const sheets = Number(filmAmount) * typedFilm.amount;
+    if (!Number.isInteger(sheets) || sheets < 1 || sheets > MAX_FILM_AMOUNT) next.filmAmount = validation.amountInvalid;
 
     if (!visitType && !visitOptional) next.visitType = validation.visitRequired;
 
@@ -259,7 +271,7 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
       age: ageNumber,
       referringDoctor: canonicalValue(doctor, options.doctors),
       examType: exam,
-      filmType: film,
+      filmType: withFilmAmount(film, sheets),
       // Left out (not undefined) when a record from before the category existed is saved without one.
       ...(visitType ? { visitType } : {}),
     };
@@ -556,8 +568,27 @@ function RecordForm({ existing, goBack, onRemoved }: { existing?: PatientRecord;
                     error={errors.filmType}
                     onFocusChange={(f) => onFieldFocus('filmType', f)}
                   />
-                  {/* Which product of the stock the film is taken from. For a new record only; hidden while the list is open or an error shows. */}
-                  {existing || openCombo === 'film' || errors.filmType ? null : <FilmStockHint filmType={filmType} />}
+                </>,
+              )}
+              {slot(
+                'filmAmount',
+                <>
+                  <FilmAmountField
+                    ref={filmAmountRef}
+                    value={filmAmount}
+                    onChange={(text) => {
+                      setFilmAmount(text);
+                      clearError('filmAmount');
+                    }}
+                    error={errors.filmAmount}
+                    editable={!busy}
+                    onFocusChange={(f) => onFieldFocus('filmAmount', f)}
+                    onSubmit={() => Keyboard.dismiss()}
+                  />
+                  {/* Which product of the stock the film is taken from, and how many sheets. For a new record only; hidden while the list is open or an error shows. */}
+                  {existing || openCombo === 'film' || errors.filmType || errors.filmAmount ? null : (
+                    <FilmStockHint filmType={combineFilm(filmType, Number(filmAmount) || 1)} />
+                  )}
                 </>,
               )}
             </Card>

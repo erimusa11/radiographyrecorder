@@ -6,6 +6,7 @@ import { useAuth } from '@/context/AuthContext';
 import * as store from '@/lib/records';
 import type { PatientRecord, RecordFields, RecordOptions } from '@/types/record';
 import { dataErrorMessage } from '@/utils/dataErrors';
+import { splitFilmAmount } from '@/utils/filmStock';
 import { sortedUnique } from '@/utils/text';
 
 type Status = 'loading' | 'ready' | 'error';
@@ -137,7 +138,8 @@ export function RecordsProvider({ children }: { children: ReactNode }) {
       // Remember a value that was typed for the first time, so it can be chosen next time. Best effort: the record is already saved.
       const current = optionsRef.current;
       const examTypes = sortedUnique([...current.examTypes, fields.examType]);
-      const filmTypes = sortedUnique([...current.filmTypes, fields.filmType]);
+      // Only the film itself is remembered, not the "2×" in front of it: that number comes from the amount field.
+      const filmTypes = sortedUnique([...current.filmTypes, splitFilmAmount(fields.filmType).film]);
       const doctors = sortedUnique([...current.doctors, fields.referringDoctor]);
       if (
         examTypes.length !== current.examTypes.length ||

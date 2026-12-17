@@ -62,6 +62,52 @@ check('a film with no size is told by its name; nothing to go by gives null', ()
   assert.strictEqual(parseFilm('—'), null);
 });
 
+// ───────────────────────────────────────── the amount field of the record form
+
+const { splitFilmAmount, withFilmAmount, combineFilm, MAX_FILM_AMOUNT } = await import('@/utils/filmStock');
+
+check('a film type is split into the film and the sheets in front of it', () => {
+  assert.deepStrictEqual(splitFilmAmount('18 × 24 cm'), { film: '18 × 24 cm', amount: 1 });
+  assert.deepStrictEqual(splitFilmAmount('2x [18 × 24] cm'), { film: '18 × 24 cm', amount: 2 }, 'what the owner typed by hand until now');
+  assert.deepStrictEqual(splitFilmAmount('2× [13×18]'), { film: '13×18', amount: 2 });
+  assert.deepStrictEqual(splitFilmAmount('3 x (24 x 30)'), { film: '24 x 30', amount: 3 });
+  assert.deepStrictEqual(splitFilmAmount('2x13x18'), { film: '13x18', amount: 2 });
+  assert.deepStrictEqual(splitFilmAmount('2× 18 × 24 cm'), { film: '18 × 24 cm', amount: 2 });
+  assert.deepStrictEqual(splitFilmAmount('5 × 7 cm'), { film: '5 × 7 cm', amount: 1 }, 'a size written with a 1-digit side is a size, not 5 sheets');
+  assert.deepStrictEqual(splitFilmAmount('13 x 18 x 24'), { film: '13 x 18 x 24', amount: 1 });
+  assert.deepStrictEqual(splitFilmAmount('3× Digital'), { film: 'Digital', amount: 3 });
+  assert.deepStrictEqual(splitFilmAmount('Digital'), { film: 'Digital', amount: 1 });
+  assert.deepStrictEqual(splitFilmAmount(''), { film: '', amount: 1 });
+});
+
+check('the amount is written in front of the film, and nothing is written for one sheet', () => {
+  assert.strictEqual(withFilmAmount('18 × 24 cm', 1), '18 × 24 cm');
+  assert.strictEqual(withFilmAmount('18 × 24 cm', 2), '2× 18 × 24 cm');
+  assert.strictEqual(withFilmAmount('', 2), '', 'no film, nothing to write');
+  assert.strictEqual(combineFilm('18 × 24 cm', 3), '3× 18 × 24 cm');
+  assert.strictEqual(combineFilm('2x [18 × 24] cm', 1), '2× 18 × 24 cm', 'an old choice is tidied');
+  assert.strictEqual(combineFilm('2x [18 × 24] cm', 2), '4× 18 × 24 cm', 'a 2 typed in front and an amount of 2 add up to 4 sheets');
+  assert.strictEqual(combineFilm('', 2), '');
+  assert.strictEqual(MAX_FILM_AMOUNT, 9);
+});
+
+check('what the form saves is read back as the same film and the same number of sheets', () => {
+  for (const [film, amount] of [['18 × 24 cm', 2], ['13×18', 9], ['24 x 30 cm', 1], ['Digital', 4]]) {
+    const saved = withFilmAmount(film, amount);
+    assert.deepStrictEqual(splitFilmAmount(saved), { film, amount }, saved);
+    assert.strictEqual(parseFilm(saved).count, amount, saved);
+  }
+});
+
+check('the stock takes as many sheets as the amount says, from the product of that size', () => {
+  const shelf = [item('a', 'Filma 13×18'), item('b', 'Filma 18×24'), item('c', 'Kontrast', 10, 'shishe')];
+  const match = matchFilm('3× 18 × 24 cm', shelf);
+  assert.strictEqual(match.status, 'found');
+  assert.strictEqual(match.item.id, 'b');
+  assert.strictEqual(match.count, 3);
+  assert.strictEqual(matchFilm(withFilmAmount('Kontrast', 2), shelf).status, 'found', 'a film told by its name also keeps its amount');
+});
+
 check('units counted in boxes are told apart from pieces', () => {
   for (const unit of ['kuti', 'Kuti', 'kuti (100 copë)', 'pako', 'paketë', 'box', 'karton', 'rrotull', 'roll', 'rol', 'rolë', 'Role', 'rolls']) {
     assert.ok(countsInPacks(unit), unit);

@@ -33,14 +33,51 @@ function sizeKey(text: string): string | null {
 /** Letters and digits only, ignoring case and accents: "Filma 13×18" and "filma-13x18" read the same ("×" and "*" are an "x"). */
 const nameKey = (text: string): string => foldText(text).replace(/[×*]/g, 'x').replace(/[^a-z0-9]+/g, '');
 
+/** A film without a size, written with a number of sheets in front: "3× Digital". The size forms above are tried first. */
+const UNSIZED_MULTIPLE = /^\s*([2-9])\s*[x×]\s*(\S.*)$/i;
+
+/** The most sheets one record can take: the "2×" in front of a film type is a single digit. */
+export const MAX_FILM_AMOUNT = 9;
+
+/**
+ * Splits what is written in "Lloji i filmit" into the film itself and the number of sheets in front of it:
+ * "2× [18 × 24] cm" and "2× 18 × 24 cm" are the film "18 × 24 cm" with 2 sheets, "18 × 24 cm" is 1 sheet. This is how a record
+ * keeps the amount: the form has a separate field for it and writes it in front of the film when it saves.
+ */
+export function splitFilmAmount(filmType: string): { film: string; amount: number } {
+  const multiple = MULTIPLE.exec(filmType);
+  if (multiple) {
+    let film = filmType.slice(multiple[0].length);
+    // "2× [13×18]": the bracket that was opened in front is closed after the size, and goes with the number.
+    const opened = /([[(])\s*$/.exec(multiple[0]);
+    if (opened) film = film.replace(opened[1] === '[' ? ']' : ')', '');
+    return { film: film.replace(/\s+/g, ' ').trim(), amount: Number(multiple[1]) };
+  }
+  if (!sizeKey(filmType)) {
+    const unsized = UNSIZED_MULTIPLE.exec(filmType);
+    if (unsized) return { film: unsized[2].trim(), amount: Number(unsized[1]) };
+  }
+  return { film: filmType.trim(), amount: 1 };
+}
+
+/** The film with its number of sheets in front, the way it is saved on a record: "2× 18 × 24 cm", or just "18 × 24 cm" for one. */
+export function withFilmAmount(film: string, amount: number): string {
+  return film && amount > 1 ? `${amount}× ${film}` : film;
+}
+
+/** What a record will hold for what is typed in "Lloji i filmit" and the amount field. A "2×" already typed in front counts too. */
+export function combineFilm(typed: string, amount: number): string {
+  const { film, amount: inFront } = splitFilmAmount(typed);
+  return withFilmAmount(film, inFront * amount);
+}
+
 /** Reads a film type. Returns null when it holds nothing to go by. */
 export function parseFilm(filmType: string): FilmUse | null {
-  const multiple = MULTIPLE.exec(filmType);
-  const rest = multiple ? filmType.slice(multiple[0].length) : filmType;
-  const size = sizeKey(rest);
-  if (size) return { key: size, count: multiple ? Number(multiple[1]) : 1, sized: true };
-  const name = nameKey(filmType);
-  return name ? { key: name, count: 1, sized: false } : null;
+  const { film, amount } = splitFilmAmount(filmType);
+  const size = sizeKey(film);
+  if (size) return { key: size, count: amount, sized: true };
+  const name = nameKey(film);
+  return name ? { key: name, count: amount, sized: false } : null;
 }
 
 /**
@@ -71,7 +108,8 @@ export function matchFilm(filmType: string, stock: readonly StockItem[]): FilmMa
   if (!chosen) {
     // Several products carry the size: prefer the one written exactly like the film, then the only one called a film
     // (a "Kasetë 24×30" or a "Letër 24×30" is not what gets used up).
-    const exact = same.filter((item) => nameKey(item.name) === nameKey(filmType));
+    const written = nameKey(splitFilmAmount(filmType).film);
+    const exact = same.filter((item) => nameKey(item.name) === written);
     const films = same.filter((item) => /\bfilm/.test(foldText(item.name)));
     chosen = exact.length === 1 ? exact[0] : films.length === 1 ? films[0] : undefined;
   }

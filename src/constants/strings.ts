@@ -51,6 +51,7 @@ export const strings = {
     ageInvalid: 'Mosha duhet të jetë nga 0 deri në 120.',
     examRequired: 'Zgjidh ose shkruaj llojin e ekzaminimit.',
     filmRequired: 'Zgjidh ose shkruaj llojin e filmit.',
+    amountInvalid: 'Sasia e filmit duhet të jetë nga 1 deri në 9.',
     visitRequired: 'Zgjidh një nga tre opsionet.',
   },
   errors: {
@@ -118,6 +119,9 @@ export const strings = {
     doctor: 'Mjeku referues',
     examType: 'Lloji i ekzaminimit',
     filmType: 'Lloji i filmit',
+    filmAmount: 'Sasia e përdorur',
+    filmAmountLess: 'Pak më pak film',
+    filmAmountMore: 'Edhe një film',
     visitSection: 'Kategoria',
     optional: 'opsionale',
     save: 'Ruaj',
