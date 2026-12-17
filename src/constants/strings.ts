@@ -415,7 +415,6 @@ export const strings = {
         byCategory: 'Sipas kategorisë',
         categoryByDay: 'Kategoritë sipas ditëve',
         categoryByMonth: 'Kategoritë sipas muajve',
-        doctors: 'Mjekët referues',
         allDoctors: 'Të gjithë mjekët së bashku',
         register: 'Lista e pacientëve',
         stockList: 'Produktet në stok',

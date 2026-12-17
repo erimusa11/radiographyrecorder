@@ -340,8 +340,10 @@ check('stock: what ran out first, then what is low, tones, counts', () => {
 check('doctors: one doctor under one spelling, "no doctor" last, a table per doctor', () => {
   const report = buildReport(records, 2026, 10);
   const doc = buildDoctorsDoc(report, NOV);
-  const ranking = find(doc, 'bars', 'Mjekët referues');
-  assert.deepStrictEqual(ranking.rows.map((r) => [r.label, r.value]), [['Dr. Gashi', 3], ['Pa mjek referues', 1]]);
+  // No summary list of all the doctors: after the tiles the page goes straight to one table per doctor.
+  assert.strictEqual(find(doc, 'bars', 'Mjekët referues'), undefined, 'the summary list of all doctors is gone');
+  assert.deepStrictEqual(doc.blocks.slice(0, 3).map((b) => b.kind), ['stats', 'table', 'table']);
+  assert.deepStrictEqual(find(doc, 'stats').items.map((i) => [i.label, i.value]), [['Dërgesa', '4'], ['Mjekë që kanë dërguar', '1']]);
   assert.strictEqual(find(doc, 'stats').items[1].value, '1');
   const tables = doc.blocks.filter((b) => b.kind === 'table');
   assert.deepStrictEqual(tables.map((t) => t.title), ['Dr. Gashi', 'Pa mjek referues']);

@@ -598,12 +598,9 @@ export function buildDoctorsDoc(report: Report, period: Period): ReportDoc {
         { label: text.stats.activeDoctors, value: String(doctors.filter((d) => !d.none).length) },
       ],
     },
-    bars(
-      text.sections.doctors,
-      doctors.map((d) => ({ label: nameOf(d), value: countOf(d, scope) })),
-    ),
   ];
 
+  // No list that sums up all the doctors first: each doctor has his own table (with his total), and the page starts with them.
   for (const doctor of doctors) {
     const count = countOf(doctor, scope);
     const combos = sortByScope(doctor.combos, scope).filter((c) => countOf(c, scope) > 0);
